@@ -1,4 +1,4 @@
-import type { GraphNode, GraphEdge, EdgeType } from '../types/graph';
+import type { GraphNode, GraphEdge, EdgeType, TrackCredits } from '../types/graph';
 
 const edgeKey = (source: string, target: string, type: EdgeType) =>
   source < target ? `${type}:${source}|${target}` : `${type}:${target}|${source}`;
@@ -32,16 +32,35 @@ export class MusicGraph {
     if (node) this.nodeByUri.set(uri, { ...node, label });
   }
 
-  addEdge(source: string, target: string, type: EdgeType): void {
-    if (source === target) return;
-    if (!this.nodeByUri.has(source) || !this.nodeByUri.has(target)) return;
+  rememberTrackCredits(uri: string, credits: TrackCredits): void {
+    const node = this.nodeByUri.get(uri);
+    if (node?.type !== 'track' || (!credits.artists.length && !credits.album)) return;
+    const known = node.credits;
+    const artists = [...new Set([...(known?.artists ?? []), ...credits.artists])];
+    const album = known?.album ?? credits.album;
+    if (known && known.artists.length === artists.length && known.album === album) return;
+    this.nodeByUri.set(uri, { ...node, credits: { artists, album } });
+  }
+
+  addEdge(source: string, target: string, type: EdgeType, reciprocal?: true): boolean {
+    if (source === target) return false;
+    if (!this.nodeByUri.has(source) || !this.nodeByUri.has(target)) return false;
     const key = edgeKey(source, target, type);
-    if (this.edgeByKey.has(key)) return;
-    this.edgeByKey.set(key, { source, target, type });
+    const existing = this.edgeByKey.get(key);
+    if (existing) {
+      if (type !== 'follows' || existing.reciprocal || (!reciprocal && existing.source === source))
+        return false;
+      existing.reciprocal = true;
+      return true;
+    }
+    const edge: GraphEdge = { source, target, type };
+    if (type === 'follows' && reciprocal) edge.reciprocal = true;
+    this.edgeByKey.set(key, edge);
     addTo(this.adjacency, source, target);
     addTo(this.adjacency, target, source);
     addTo(this.edgeKeysByNode, source, key);
     addTo(this.edgeKeysByNode, target, key);
+    return true;
   }
 
   removeNode(uri: string): void {
@@ -63,6 +82,13 @@ export class MusicGraph {
 
   neighborUris(uri: string): Iterable<string> {
     return this.adjacency.get(uri) ?? EMPTY;
+  }
+
+  *edgesOf(uri: string): IterableIterator<Readonly<GraphEdge>> {
+    for (const key of this.edgeKeysByNode.get(uri) ?? EMPTY) {
+      const edge = this.edgeByKey.get(key);
+      if (edge) yield edge;
+    }
   }
 
   neighbors(uri: string): Readonly<GraphNode>[] {
@@ -101,6 +127,6 @@ export const subgraph = (graph: MusicGraph, keep: ReadonlySet<string>): MusicGra
   for (const node of graph.nodes()) if (keep.has(node.uri)) sub.addNode(node);
   for (const edge of graph.links())
     if (keep.has(edge.source) && keep.has(edge.target))
-      sub.addEdge(edge.source, edge.target, edge.type);
+      sub.addEdge(edge.source, edge.target, edge.type, edge.reciprocal);
   return sub;
 };

@@ -1,30 +1,97 @@
+import { coverUrl, loadCoverImage } from '../services/artwork-image';
 import type { GraphPalette } from './theme';
 import type { RenderNode } from './render-data';
-import { effectiveRadius, AVATAR_MIN_SCREEN_RADIUS, LABEL_MIN_SCREEN_RADIUS } from './node-style';
+import { effectiveRadius, AVATAR_MIN_SCREEN_RADIUS } from './node-style';
 
 const TWO_PI = Math.PI * 2;
 const LABEL_SCREEN_PX = 11;
 
-const IMAGE_CACHE_MAX = 2048;
-const imageCache = new Map<string, HTMLImageElement>();
+const SPRITE_PX = 128;
+const SPRITES_MAX = 700;
+const SPRITE_LOADS = 12;
+// A cover painted this recently is on screen; dropping it would only fetch it again.
+const SPRITE_KEEP_FRAMES = 90;
 
-export const loadImage = (url: string, onReady: () => void): void => {
-  if (imageCache.has(url)) return;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = onReady;
-  img.onerror = () => imageCache.delete(url);
-  img.src = url;
-  imageCache.set(url, img);
-  if (imageCache.size > IMAGE_CACHE_MAX) {
-    const oldest = imageCache.keys().next().value;
-    if (oldest !== undefined) imageCache.delete(oldest);
-  }
+// Covers drawn up close, already cut to a circle so painting one is a single drawImage.
+// `null` marks a cover that is loading or that failed, so neither is asked for twice.
+type Sprite = { picture: HTMLCanvasElement; seen: number };
+const sprites = new Map<string, Sprite | null>();
+const retrySprite = new Map<string, number>();
+let spriteLoads = 0;
+let spriteFrame = 0;
+let spriteReady: () => void = () => {};
+
+/** Called once per painted frame, so the cache knows which covers are still in use. */
+export const nextSpriteFrame = (): void => {
+  spriteFrame += 1;
 };
 
-const readyImage = (url?: string): HTMLImageElement | undefined => {
-  const img = url ? imageCache.get(url) : undefined;
-  return img?.complete && img.naturalWidth > 0 ? img : undefined;
+/** Who to tell when a cover has arrived and the canvas should repaint. */
+export const onSpriteReady = (listener: () => void): void => {
+  spriteReady = listener;
+};
+
+const roundSprite = (image: HTMLImageElement): HTMLCanvasElement | null => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SPRITE_PX;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  const half = SPRITE_PX / 2;
+  ctx.beginPath();
+  ctx.arc(half, half, half, 0, TWO_PI);
+  ctx.clip();
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    image,
+    (image.naturalWidth - side) / 2,
+    (image.naturalHeight - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    SPRITE_PX,
+    SPRITE_PX,
+  );
+  return canvas;
+};
+
+/** The cover behind `url` once it has loaded; asking is what starts the download. */
+export const spriteFor = (url?: string, original = url): HTMLCanvasElement | undefined => {
+  if (!url) return undefined;
+  const known = sprites.get(url);
+  if (known) {
+    // Re-inserting keeps the map in order of last use, oldest first.
+    known.seen = spriteFrame;
+    sprites.delete(url);
+    sprites.set(url, known);
+    return known.picture;
+  }
+  if (known === null || spriteLoads >= SPRITE_LOADS || (retrySprite.get(url) ?? 0) > Date.now())
+    return undefined;
+  // Full of covers that are all on screen: one more would push out one still in use.
+  const [oldest] = sprites.values();
+  if (sprites.size >= SPRITES_MAX && oldest && spriteFrame - oldest.seen < SPRITE_KEEP_FRAMES)
+    return undefined;
+  sprites.set(url, null);
+  spriteLoads += 1;
+  retrySprite.delete(url);
+  loadCoverImage(url, original ?? url, (image) => {
+    spriteLoads -= 1;
+    const picture = image && roundSprite(image);
+    if (picture) sprites.set(url, { picture, seen: spriteFrame });
+    else {
+      sprites.delete(url);
+      retrySprite.set(url, Date.now() + 60_000);
+    }
+    for (const [key, sprite] of sprites) {
+      if (sprites.size <= SPRITES_MAX) break;
+      if (sprite && spriteFrame - sprite.seen < SPRITE_KEEP_FRAMES) break;
+      sprites.delete(key);
+    }
+    spriteReady();
+  });
+  return undefined;
 };
 
 let sheenGradient: CanvasGradient | null = null;
@@ -36,13 +103,12 @@ const unitSheen = (ctx: CanvasRenderingContext2D): CanvasGradient => {
   return sheenGradient;
 };
 
-const paintAvatar = (
+const paintPlaceholder = (
   node: RenderNode,
   ctx: CanvasRenderingContext2D,
   r: number,
   color: string,
   monogramColor: string,
-  img?: HTMLImageElement,
 ) => {
   const x = node.x ?? 0;
   const y = node.y ?? 0;
@@ -51,30 +117,26 @@ const paintAvatar = (
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TWO_PI);
   ctx.clip();
-  if (img) {
-    ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
-  } else {
-    ctx.fillStyle = color;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(r, r);
-    ctx.fillStyle = unitSheen(ctx);
-    ctx.fillRect(-1, -1, 2, 2);
-    ctx.restore();
-    ctx.fillStyle = monogramColor;
-    ctx.font = `600 ${r}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(node.monogram, x, y + 0.5);
-  }
+  ctx.fillStyle = color;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  ctx.fillStyle = unitSheen(ctx);
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+  ctx.fillStyle = monogramColor;
+  ctx.font = `600 ${r}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(node.monogram, x, y + 0.5);
   ctx.restore();
 };
 
 let labelFont = '';
 let labelFontScale = NaN;
 
-const paintLabel = (
+export const paintLabel = (
   node: RenderNode,
   ctx: CanvasRenderingContext2D,
   scale: number,
@@ -97,16 +159,10 @@ const paintLabel = (
   ctx.fillText(node.shortLabel, x, y);
 };
 
-type NodeEmphasis = 'active' | 'dim' | 'none';
-
-export const emphasisFor = (
-  uri: string,
-  focusUri: string | null,
-  focusSet: Set<string> | null,
-): NodeEmphasis =>
-  !focusUri ? 'none' : uri === focusUri ? 'active' : focusSet?.has(uri) ? 'none' : 'dim';
+type NodeEmphasis = 'active' | 'hover' | 'dim' | 'none';
 
 export type PaintOptions = {
+  profileRim?: string;
   color: string;
   palette: GraphPalette;
   images: Map<string, string>;
@@ -117,6 +173,10 @@ export type PaintOptions = {
   pinned: boolean;
   marked: boolean;
   dimAlpha: number;
+  /** False when the GPU layer already drew this node and only the extras are missing. */
+  base: boolean;
+  /** Whether the node is large enough on screen to be worth its full-size cover. */
+  closeUp: boolean;
 };
 
 export const DIM_ALPHA = { hover: 0.4, held: 0.16 };
@@ -199,26 +259,34 @@ export const paintNode = (
     ctx.shadowBlur = 12;
   }
 
-  const bigEnough = screenR >= AVATAR_MIN_SCREEN_RADIUS;
-  const img = bigEnough ? readyImage(images.get(node.uri)) : undefined;
-  const showAvatar = bigEnough && (node.type !== 'track' || img !== undefined);
-  if (!showAvatar) {
+  const url = opts.closeUp ? images.get(node.uri) : undefined;
+  const sprite = url ? spriteFor(coverUrl(url, 'large'), url) : undefined;
+  const placeholder =
+    !sprite && opts.base && screenR >= AVATAR_MIN_SCREEN_RADIUS && node.type !== 'track';
+  if (sprite) {
+    ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+  } else if (placeholder) {
+    paintPlaceholder(node, ctx, r, color, palette.text);
+  } else if (opts.base) {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TWO_PI);
     ctx.fill();
-  } else {
-    paintAvatar(node, ctx, r, color, palette.text, img);
+  }
+  if (sprite || placeholder || opts.profileRim) {
+    ctx.save();
+    if (opts.profileRim) ctx.globalAlpha = 1;
     ctx.lineWidth = 2 / scale;
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = opts.profileRim ?? color;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TWO_PI);
     ctx.stroke();
+    ctx.restore();
   }
   ctx.shadowBlur = 0;
 
-  if (emphasis === 'active') {
-    ctx.lineWidth = 2.5 / scale;
+  if (emphasis === 'active' || emphasis === 'hover') {
+    ctx.lineWidth = (emphasis === 'active' ? 2.5 : 1.5) / scale;
     ctx.strokeStyle = palette.ring;
     ctx.beginPath();
     ctx.arc(x, y, r + 3 / scale, 0, TWO_PI);
@@ -242,8 +310,5 @@ export const paintNode = (
     paintExpandBadge(ctx, x, y, r, palette, opts.expanding);
 
   if (pinned && screenR >= AVATAR_MIN_SCREEN_RADIUS) paintPinBadge(ctx, x, y, r, palette);
-
-  if (screenR >= LABEL_MIN_SCREEN_RADIUS || emphasis === 'active' || marked)
-    paintLabel(node, ctx, scale, r, palette);
   ctx.restore();
 };

@@ -4,6 +4,7 @@ import { useExpandAll } from './use-expand-all';
 import { firstLevelOfTypes } from '../graph/node-query';
 import type { NodeType, GraphNode } from '../types/graph';
 import { addExternalEntity } from '../services/add-entity';
+import { keepSocialConnections } from '../services/deep-web';
 import { useExplorerSession } from './use-explorer-session';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useAbortController, useLatestRef } from '@shared/hooks';
@@ -45,7 +46,7 @@ export const useGraphExplorer = () => {
     saveCachedLibrary(lib);
   }, []);
 
-  const { expandAll, cancelExpandAll, expandProgress } = useExpandAll(libraryRef, commit);
+  const { expandAll, deepWeb, cancelExpandAll, expandProgress } = useExpandAll(libraryRef, commit);
 
   useEffect(() => {
     const { signal } = aborter.start();
@@ -83,10 +84,18 @@ export const useGraphExplorer = () => {
       await addSeeds();
       // the stale graph stays expandable while this runs, so its expansions are read live
       if (stale)
-        await reexpand(lib.graph, stale.expanded, lib.expanded, signal, () => expanding.current);
+        await reexpand(
+          lib.graph,
+          stale.expanded,
+          lib.expanded,
+          signal,
+          () => expanding.current,
+          lib.images,
+        );
       // entities added to the stale graph meanwhile
       await addSeeds();
       signal.throwIfAborted();
+      if (libraryRef.current) keepSocialConnections(lib, libraryRef.current);
       show(lib);
       setCrawlPhase(null);
       saveCachedLibrary(lib);
@@ -126,7 +135,7 @@ export const useGraphExplorer = () => {
       setExpandingUri(node.uri);
       expanding.current = (async () => {
         try {
-          await expandNode(lib.graph, node);
+          await expandNode(lib.graph, node, undefined, lib.images);
           if (!lib.graph.node(node.uri)) return;
           lib.expanded.add(node.uri);
           if (libraryRef.current === lib) commit(lib);
@@ -197,6 +206,7 @@ export const useGraphExplorer = () => {
     expand,
     expandingUri,
     expandAll,
+    deepWeb,
     cancelExpandAll,
     expandProgress,
     addEntity,
@@ -207,6 +217,11 @@ export const useGraphExplorer = () => {
     seeds: session.seeds,
     anchors: session.anchors,
     pins: session.pins,
+    loadFollowConnections: session.loadFollowConnections,
+    setLoadFollowConnections: session.setLoadFollowConnections,
+    hiddenPinGroups: session.hiddenPinGroups,
+    togglePinGroup: session.togglePinGroup,
+    resetPinGroups: session.resetPinGroups,
     pinNode: session.pinNode,
     unpinNode: session.unpinNode,
     releaseAllPins: session.releaseAllPins,

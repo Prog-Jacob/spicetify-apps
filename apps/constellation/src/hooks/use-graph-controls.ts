@@ -1,3 +1,4 @@
+import type { GraphExplorer } from './use-graph-explorer';
 import { toggleInSet } from '@shared/lib';
 import { useMemo, useCallback } from 'react';
 import { ALL_NODE_TYPES } from '../constants';
@@ -17,10 +18,24 @@ const typesCodec: Codec<Set<NodeType>> = {
   serialize: (set) => JSON.stringify([...set]),
 };
 
-export type LensKey = 'sizeByDegree' | 'colorByCluster' | 'showCollaborations' | 'connectedOnly';
+export type LensKey =
+  | 'sizeByDegree'
+  | 'colorByCluster'
+  | 'showCollaborations'
+  | 'connectedOnly'
+  | 'strongFriends'
+  | 'loadFollowConnections';
 export type Lenses = Record<LensKey, boolean>;
 
-export const useGraphControls = () => {
+export const useGraphControls = ({
+  loadFollowConnections,
+  setLoadFollowConnections,
+  hiddenPinGroups,
+  resetPinGroups,
+}: Pick<
+  GraphExplorer,
+  'loadFollowConnections' | 'setLoadFollowConnections' | 'hiddenPinGroups' | 'resetPinGroups'
+>) => {
   const [visibleTypes, setVisibleTypes] = usePersistentState(
     'visibleTypes',
     new Set(ALL_NODE_TYPES),
@@ -38,9 +53,24 @@ export const useGraphControls = () => {
     false,
   );
   const [connectedOnly, setConnectedOnly] = usePersistentState('connectedOnly', false);
+  const [strongFriends, setStrongFriends] = usePersistentState('strongFriends', false);
   const lenses = useMemo<Lenses>(
-    () => ({ sizeByDegree, colorByCluster, showCollaborations, connectedOnly }),
-    [sizeByDegree, colorByCluster, showCollaborations, connectedOnly],
+    () => ({
+      sizeByDegree,
+      colorByCluster,
+      showCollaborations,
+      connectedOnly,
+      strongFriends,
+      loadFollowConnections,
+    }),
+    [
+      sizeByDegree,
+      colorByCluster,
+      showCollaborations,
+      connectedOnly,
+      strongFriends,
+      loadFollowConnections,
+    ],
   );
   const toggleLens = useCallback(
     (key: LensKey) =>
@@ -49,8 +79,17 @@ export const useGraphControls = () => {
         colorByCluster: setColorByCluster,
         showCollaborations: setShowCollaborations,
         connectedOnly: setConnectedOnly,
+        strongFriends: setStrongFriends,
+        loadFollowConnections: setLoadFollowConnections,
       })[key]((on) => !on),
-    [setSizeByDegree, setColorByCluster, setShowCollaborations, setConnectedOnly],
+    [
+      setSizeByDegree,
+      setColorByCluster,
+      setShowCollaborations,
+      setConnectedOnly,
+      setStrongFriends,
+      setLoadFollowConnections,
+    ],
   );
 
   const [since, setSince] = usePersistentState('since', 0);
@@ -59,9 +98,14 @@ export const useGraphControls = () => {
     setVisibleTypes(new Set(ALL_NODE_TYPES));
     setSince(0);
     setConnectedOnly(false);
-  }, [setVisibleTypes, setSince, setConnectedOnly]);
+    resetPinGroups();
+  }, [setVisibleTypes, setSince, setConnectedOnly, resetPinGroups]);
 
-  const filtersActive = visibleTypes.size !== ALL_NODE_TYPES.length || since > 0 || connectedOnly;
+  const filtersActive =
+    visibleTypes.size !== ALL_NODE_TYPES.length ||
+    since > 0 ||
+    connectedOnly ||
+    hiddenPinGroups.length > 0;
 
   return {
     visibleTypes,
