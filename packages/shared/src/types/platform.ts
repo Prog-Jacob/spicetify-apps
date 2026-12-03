@@ -29,8 +29,8 @@ export type LibraryPage<T> = {
 export type PlaylistItemDetail = {
   uri: string;
   name: string;
-  artists?: { name: string }[];
-  album?: { name: string };
+  artists?: { name: string; uri?: string }[];
+  album?: { name: string; uri?: string; images?: SpotifyImage[] };
   show?: { name: string };
   addedAt?: string;
 };

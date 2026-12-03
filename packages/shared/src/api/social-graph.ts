@@ -1,10 +1,19 @@
 import { SPOTIFY_URI, spotifyImageUrl, parseUserId } from '../lib/spotify';
 import { getFollowers, getFollowing, type ProfileEntry } from './profile-view';
+import { isRateLimited } from './cosmos';
 
 export type ProfileRef = { uri: string; name: string; imageUrl?: string };
 
 /** `friends` is everyone in either list, once each. */
-type SocialGraph = { following: ProfileRef[]; followers: ProfileRef[]; friends: ProfileRef[] };
+type SocialGraph = {
+  following: ProfileRef[];
+  followers: ProfileRef[];
+  friends: ProfileRef[];
+  incomplete: boolean;
+  followingComplete?: boolean;
+  followersComplete?: boolean;
+  rateLimited: boolean;
+};
 
 const toProfileRefs = (entries: ProfileEntry[]): ProfileRef[] => {
   const byUri = new Map<string, ProfileRef>();
@@ -19,17 +28,34 @@ const toProfileRefs = (entries: ProfileEntry[]): ProfileRef[] => {
   return [...byUri.values()];
 };
 
-/** Who you follow and who follows you. Throws only when both lists fail. */
-export const listSocialGraph = async (): Promise<SocialGraph> => {
-  const me = await Spicetify.Platform.UserAPI.getUser();
-  const id = me?.uri ? parseUserId(me.uri) : '';
-  if (!id) return { following: [], followers: [], friends: [] };
+/** Following and followers for the given profile, defaulting to the signed-in user. */
+export const listSocialGraph = async (profileUri?: string): Promise<SocialGraph> => {
+  const uri = profileUri ?? (await Spicetify.Platform.UserAPI.getUser())?.uri;
+  const id = uri ? parseUserId(uri) : '';
+  if (!id)
+    return { following: [], followers: [], friends: [], incomplete: false, rateLimited: false };
 
   const [following, followers] = await Promise.allSettled([getFollowing(id), getFollowers(id)]);
-  if (following.status === 'rejected' && followers.status === 'rejected') throw following.reason;
+  const rateLimited = [following, followers].some(
+    (result) => result.status === 'rejected' && isRateLimited(result.reason),
+  );
+  if (
+    following.status === 'rejected' &&
+    followers.status === 'rejected' &&
+    (!profileUri || !rateLimited)
+  )
+    throw following.reason;
 
   const out = toProfileRefs(following.status === 'fulfilled' ? following.value : []);
   const ins = toProfileRefs(followers.status === 'fulfilled' ? followers.value : []);
   const friends = [...new Map([...out, ...ins].map((p) => [p.uri, p])).values()];
-  return { following: out, followers: ins, friends };
+  return {
+    following: out,
+    followers: ins,
+    friends,
+    followersComplete: followers.status === 'fulfilled',
+    followingComplete: following.status === 'fulfilled',
+    incomplete: following.status === 'rejected' || followers.status === 'rejected',
+    rateLimited,
+  };
 };
