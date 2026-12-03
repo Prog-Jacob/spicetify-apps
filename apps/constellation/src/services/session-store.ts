@@ -1,3 +1,4 @@
+import { PIN_GROUPS, type PinGroup } from '../graph/profile-pins';
 import { idbStore } from '@shared/lib';
 
 export type Point = { x: number; y: number };
@@ -15,6 +16,8 @@ export type ExplorerSession = {
   anchors: Record<string, string[]>;
   hidden: string[];
   pins: PinnedPositions;
+  loadFollowConnections?: boolean;
+  hiddenPinGroups?: PinGroup[];
 };
 
 const KEY = 'session';
@@ -34,6 +37,11 @@ export const mergeSessions = (
   base: ExplorerSession,
   current: ExplorerSession,
 ): ExplorerSession => ({
+  ...base,
+  ...(current.hiddenPinGroups && { hiddenPinGroups: current.hiddenPinGroups }),
+  ...(current.loadFollowConnections !== undefined && {
+    loadFollowConnections: current.loadFollowConnections,
+  }),
   owner: base.owner ?? current.owner,
   seeds: union(base.seeds, current.seeds),
   anchors: { ...base.anchors, ...current.anchors },
@@ -61,7 +69,11 @@ const anchorsOf = (raw: unknown, hidden: string[]): Record<string, string[]> => 
 
 /** Another account's session is dropped; one saved before sessions had owners goes to `owner`. */
 export const normalizeSession = (raw: unknown, owner?: string): ExplorerSession => {
-  const saved = (raw ?? {}) as Partial<ExplorerSession> & { removed?: unknown };
+  const saved = (raw ?? {}) as Partial<ExplorerSession> & {
+    removed?: unknown;
+    followingPinsOnly?: boolean;
+  };
+  const loadFollowConnections = saved.loadFollowConnections ?? saved.followingPinsOnly;
   const savedOwner = typeof saved.owner === 'string' ? saved.owner : undefined;
   if (owner && savedOwner && savedOwner !== owner) return { ...emptySession(), owner };
   const hidden =
@@ -69,6 +81,12 @@ export const normalizeSession = (raw: unknown, owner?: string): ExplorerSession 
       ? strings(saved.hidden)
       : strings((Array.isArray(saved.removed) ? saved.removed : []).map(uriOf));
   return {
+    ...(typeof loadFollowConnections === 'boolean' && {
+      loadFollowConnections,
+    }),
+    ...(Array.isArray(saved.hiddenPinGroups) && {
+      hiddenPinGroups: PIN_GROUPS.filter((group) => saved.hiddenPinGroups?.includes(group)),
+    }),
     owner: owner ?? savedOwner,
     seeds: strings(saved.seeds),
     anchors: anchorsOf(saved.anchors, hidden),

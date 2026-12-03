@@ -1,19 +1,15 @@
-import { EDGE_TYPE } from '../constants';
 import type ForceGraph from 'force-graph';
-import type { EdgeType } from '../types/graph';
-import { forceX, forceY, forceCollide } from 'd3-force-3d';
+import { CoreSolver } from './core-solver';
+import { packBubbles } from './bubble-packing';
+import { clusterColor } from './node-style';
 import type { RenderNode, RenderLink } from './render-data';
-
-const LINK_DISTANCE: Partial<Record<EdgeType, number>> = {
-  [EDGE_TYPE.SAVED]: 64,
-  [EDGE_TYPE.OWNS]: 56,
-  [EDGE_TYPE.CONTAINS]: 24,
-  [EDGE_TYPE.ON_ALBUM]: 22,
-  [EDGE_TYPE.PERFORMED_BY]: 30,
-  [EDGE_TYPE.MADE_BY]: 34,
-  [EDGE_TYPE.COLLABORATED]: 44,
-  [EDGE_TYPE.RELATED_TO]: 44,
-};
+import {
+  BUBBLE_BACKDROP_PAD,
+  footprint,
+  planClusters,
+  seedPositions,
+  type ClusterPlan,
+} from './cluster-layout';
 
 export type PhysicsParams = {
   repulsion: number;
@@ -36,23 +32,233 @@ export const PHYSICS_DEFAULTS = Object.fromEntries(
 ) as PhysicsParams;
 
 const VELOCITY_DECAY = 0.42;
+const VELOCITY_KEEP = 1 - VELOCITY_DECAY;
+const ALPHA_DECAY = 0.025;
+// Ticks until a full-heat layout has cooled to about 1%. force-graph's own alpha floor would
+// stop the engine before a drag can warm it up again, so the run is counted in ticks instead.
+const SETTLE_TICKS = Math.ceil(Math.log(0.012) / Math.log(1 - ALPHA_DECAY));
+const SETTLE_MS = 20000;
+const LARGE_CORE = 1500;
+const LARGE_SETTLE_TICKS = 10;
+const PACK_SLICE_MS = 5;
+const CHARGE_REACH = 300;
+// Discs may pass through each other while the layout is hot, then harden as it cools.
+const COLLIDE_FLOOR = 0.08;
+const COLLIDE_RAMP = 0.6;
+const COLLIDE_PASSES = 4;
+// Clear space between the rims of two bubbles, and how far apart linked ones come to rest.
+const BUBBLE_GAP = 30;
+const BUBBLE_REST = 42;
+const POLISH_BELOW = 0.035;
+const POLISH_PASSES = 8;
+const HOMING = 0.12;
+const bubbleGap = (spacing: number) =>
+  Math.max(4, BUBBLE_GAP + (spacing - PHYSICS.spacing.default) * 2);
+// A rider within this distance of its slot locks to it; further out it glides in.
+const RIDER_SNAP = 48;
+const RIDER_EASE = 0.3;
+/** How hard an already settled layout is shaken when only its contents change. */
+export const REFINE_HEAT = 0.3;
 
-export const applyForces = (
-  fg: ForceGraph<RenderNode, RenderLink>,
-  params: PhysicsParams,
-  radiusFor: (node: RenderNode) => number,
-): void => {
-  fg.d3Force('charge')?.strength(-params.repulsion).distanceMax(300).theta(0.9);
+type Radius = (node: RenderNode) => number;
 
-  const link = fg.d3Force('link');
-  if (link) link.distance((l: RenderLink) => (LINK_DISTANCE[l.type] ?? 40) * params.linkLength);
+/**
+ * The simulation's forces. Only the anchor of each bubble is simulated; every rider is carried
+ * along at its slot in the disc, which keeps a library of tens of thousands of tracks cheap.
+ */
+export class ClusterForces {
+  private nodes: RenderNode[] = [];
+  private links: RenderLink[] = [];
+  private plan: ClusterPlan = { core: [], riders: [], springs: [] };
+  private params: PhysicsParams = PHYSICS_DEFAULTS;
+  private radiusOf: Radius = (node) => node.radius;
+  private heat = 1;
+  private homed = false;
+  private readonly solver = new CoreSolver();
+  private packFrame: number | null = null;
 
-  fg.d3Force('x', forceX(0).strength(params.gravity));
-  fg.d3Force('y', forceY(0).strength(params.gravity));
+  /** Registered as force-graph's link force, so `id` and `links` only have to exist. */
+  private readonly coreForce = Object.assign((alpha: number) => this.tickCore(alpha), {
+    id: () => this.coreForce,
+    links: () => this.coreForce,
+  });
 
-  fg.d3Force(
-    'collide',
-    forceCollide((n: RenderNode) => radiusFor(n) + params.spacing).iterations(1),
-  );
-  fg.d3VelocityDecay(VELOCITY_DECAY);
-};
+  private readonly riderCounts = new Map<RenderNode, number>();
+  private readonly tints = new Map<string, string>();
+
+  /** `idle` is asked every tick: a frozen graph has nothing to solve. */
+  constructor(private readonly idle: () => boolean = () => false) {}
+
+  attach(fg: ForceGraph<RenderNode, RenderLink>): void {
+    fg.d3Force('link', this.coreForce)
+      .d3Force('charge', null)
+      // force-graph's centring shifts every node to keep the centroid still, so dragging one
+      // heavy bubble would slide all the others the opposite way. Gravity centres well enough.
+      .d3Force('center', null)
+      // Last, so riders land where their hub ends up this tick.
+      .d3Force('riders', () => this.tickRiders())
+      .d3VelocityDecay(VELOCITY_DECAY)
+      .d3AlphaDecay(ALPHA_DECAY)
+      .cooldownTicks(SETTLE_TICKS)
+      .cooldownTime(SETTLE_MS);
+  }
+
+  /** Call before handing the same arrays to force-graph: unplaced nodes get their start here. */
+  setGraph(nodes: RenderNode[], links: RenderLink[]): void {
+    this.nodes = nodes;
+    this.links = links;
+    this.replan();
+  }
+
+  configure(params: PhysicsParams, radiusOf: Radius): void {
+    this.params = params;
+    this.radiusOf = radiusOf;
+    this.replan();
+  }
+
+  setHeat(heat: number): void {
+    this.heat = heat;
+  }
+
+  /**
+   * From the moment a node is picked up, every other one is held near where it is now. What the
+   * dragged node runs into steps aside and comes back once it has passed.
+   */
+  hold(node: RenderNode | null): void {
+    this.cancelFinish();
+    this.solver.held = node;
+    if (!node) return;
+    // What is left of the last run's motion would otherwise still play out during the drag.
+    for (const core of this.plan.core) core.vx = core.vy = 0;
+    this.solver.rememberPlaces();
+    this.homed = true;
+  }
+
+  get coreCount(): number {
+    return this.plan.core.length;
+  }
+
+  get settleTicks(): number {
+    return this.coreCount >= LARGE_CORE ? LARGE_SETTLE_TICKS : SETTLE_TICKS;
+  }
+
+  cancelFinish(): void {
+    if (this.packFrame !== null) cancelAnimationFrame(this.packFrame);
+    this.packFrame = null;
+  }
+
+  /** The anchors that hold a bubble, in a stable order. */
+  get bubbles(): RenderNode[] {
+    return this.plan.core.filter((anchor) => Boolean(anchor.discRadius));
+  }
+
+  finish(onDone?: () => void): void {
+    this.cancelFinish();
+    if (this.idle() || this.solver.held) return onDone?.();
+    if (this.heat > 0 || this.coreCount >= LARGE_CORE) {
+      const padding = this.params.spacing / 2;
+      const halo = Math.max(BUBBLE_BACKDROP_PAD, padding + bubbleGap(this.params.spacing) / 2);
+      const packing = packBubbles(
+        this.plan.core,
+        (node) => footprint(node, this.radiusOf) + (node.discRadius ? halo : padding / 2),
+      );
+      if (onDone && this.coreCount >= LARGE_CORE) {
+        const advance = () => {
+          this.packFrame = null;
+          if (this.idle()) return onDone();
+          const until = performance.now() + PACK_SLICE_MS;
+          do {
+            if (packing.next().done) {
+              this.snapRiders();
+              onDone();
+              return;
+            }
+          } while (performance.now() < until);
+          this.packFrame = requestAnimationFrame(advance);
+        };
+        advance();
+        return;
+      }
+      while (!packing.next().done) {
+        /* Small layouts finish within one frame. */
+      }
+    }
+    this.snapRiders();
+    onDone?.();
+  }
+
+  private snapRiders(): void {
+    for (const rider of this.plan.riders) {
+      if (rider.fx != null) continue;
+      rider.x = rider.hub!.x! + rider.slotX!;
+      rider.y = rider.hub!.y! + rider.slotY!;
+      rider.vx = rider.vy = 0;
+    }
+  }
+
+  private replan(): void {
+    this.cancelFinish();
+    const { repulsion, linkLength } = this.params;
+    // The knob is the room a node keeps free; half of it lies on either side of a gap.
+    const spacing = this.params.spacing / 2;
+    const between = bubbleGap(this.params.spacing);
+    for (const node of this.nodes) node.tint = undefined;
+    this.plan = planClusters(this.nodes, this.links, this.radiusOf, spacing);
+    this.riderCounts.clear();
+    for (const rider of this.plan.riders)
+      this.riderCounts.set(rider.hub!, (this.riderCounts.get(rider.hub!) ?? 0) + 1);
+    // A bubble keeps the colour it was first given, whatever the filters do to the rest.
+    for (const anchor of this.bubbles) {
+      if (!this.tints.has(anchor.uri)) this.tints.set(anchor.uri, clusterColor(this.tints.size));
+      anchor.tint = this.tints.get(anchor.uri);
+    }
+    seedPositions(this.plan, this.radiusOf);
+
+    this.homed = false;
+    this.solver.bind(this.plan.core, this.plan.springs, {
+      reachOf: (node) =>
+        node.discRadius ? node.discRadius + spacing : this.radiusOf(node) + spacing / 2,
+      haloOf: (node) => (node.discRadius ? between / 2 : 0),
+      chargeOf: (node) => repulsion * (1 + Math.sqrt(this.riderCounts.get(node) ?? 0)),
+      restOf: ({ source, target }) =>
+        footprint(source, this.radiusOf) +
+        footprint(target, this.radiusOf) +
+        BUBBLE_REST * linkLength,
+    });
+  }
+
+  private tickCore(alpha: number): void {
+    if (this.idle()) return;
+    const heat = alpha * this.heat;
+    // The last stretch of a run only parts what still overlaps: with nothing pulling the
+    // bubbles together any more, every one of them ends up clear of its neighbours.
+    const polishing = heat > 0 && heat < POLISH_BELOW;
+    // On large graphs the final packing pass enforces spacing; the animation just relaxes links.
+    const coarse = this.coreCount >= LARGE_CORE && heat > 0;
+    this.solver.step({
+      alpha: polishing ? 0 : heat,
+      // After a drop on a settled layout nothing pulls but collisions. Holding every bubble
+      // near its place then keeps the shove local instead of sliding the whole pack along.
+      homing: heat === 0 && this.homed ? HOMING : 0,
+      gravity: this.params.gravity,
+      chargeReach: CHARGE_REACH,
+      collideStrength: Math.min(1, Math.max(COLLIDE_FLOOR, (1 - heat) / COLLIDE_RAMP)),
+      collidePasses: coarse ? 0 : polishing ? POLISH_PASSES : COLLIDE_PASSES,
+    });
+  }
+
+  private tickRiders(): void {
+    if (this.idle()) return;
+    for (const rider of this.plan.riders) {
+      const hub = rider.hub!;
+      const dx = (hub.fx ?? hub.x! + hub.vx! * VELOCITY_KEEP) + rider.slotX! - rider.x!;
+      const dy = (hub.fy ?? hub.y! + hub.vy! * VELOCITY_KEEP) + rider.slotY! - rider.y!;
+      const far = dx * dx + dy * dy;
+      const step =
+        far <= RIDER_SNAP * RIDER_SNAP ? 1 : Math.max(RIDER_EASE, RIDER_SNAP / Math.sqrt(far));
+      // The simulation scales velocity by VELOCITY_KEEP before it moves the node.
+      rider.vx = (dx * step) / VELOCITY_KEEP;
+      rider.vy = (dy * step) / VELOCITY_KEEP;
+    }
+  }
+}

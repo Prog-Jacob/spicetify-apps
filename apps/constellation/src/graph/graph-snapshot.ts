@@ -21,6 +21,7 @@ export const toSnapshot = (graph: MusicGraph, keep?: ReadonlySet<string>): Graph
 export const fromSnapshot = (snapshot: GraphSnapshot): MusicGraph => {
   const graph = new MusicGraph();
   for (const node of snapshot.nodes ?? []) graph.addNode(node);
-  for (const link of snapshot.links ?? []) graph.addEdge(link.source, link.target, link.type);
+  for (const link of snapshot.links ?? [])
+    graph.addEdge(link.source, link.target, link.type, link.reciprocal);
   return graph;
 };

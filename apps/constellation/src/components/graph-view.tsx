@@ -1,6 +1,7 @@
 import { useLatestRef } from '@shared/hooks';
 import type { GraphEdge } from '../types/graph';
 import type { MusicGraph } from '../graph/music-graph';
+import { profileHomes } from '../graph/profile-homes';
 import { useNodeArtwork } from '../hooks/use-node-artwork';
 import { useGraphPalette } from '../hooks/use-graph-palette';
 import type { PinnedPositions } from '../services/session-store';
@@ -24,11 +25,14 @@ export type GraphViewHandle = {
   focusNode: (uri: string) => void;
   zoomBy: (factor: number) => void;
   fitView: () => void;
+  fitNodes: (uris: ReadonlySet<string>) => void;
   capturePng: () => Promise<Blob | null>;
 };
 
-type Props = Omit<LiveProps, 'palette'> & {
+type Props = Omit<LiveProps, 'palette' | 'onWantArtwork'> & {
   images: Map<string, string>;
+  /** Called when a picture was found for a node that came without one. */
+  onArtworkFound?: () => void;
   revision: number;
   extraLinks: GraphEdge[];
   visibleUris: Set<string>;
@@ -39,23 +43,29 @@ type Props = Omit<LiveProps, 'palette'> & {
 
 const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
   const { graph, images, revision, visibleUris, extraLinks, physics, sizeByDegree, frozen } = props;
-  const { pins, nodeColor, marked, selectedUri } = props;
+  const { pins, nodeColor, marked, selectedUri, socialPath, musicPaths, friendHighlight } = props;
   const palette = useGraphPalette();
-  // The canvas outlives every render, so it reads props through this ref rather than capturing them.
-  const latest = useLatestRef<LiveProps>({ ...props, palette });
-
   const containerRef = useRef<HTMLDivElement>(null);
   const renderNodes = useRef(new Map<string, RenderNode>()).current;
   const imageByUri = useRef(new Map<string, string>()).current;
   const [canvas, setCanvas] = useState<GraphCanvas | null>(null);
+  const onWantArtwork = useNodeArtwork(
+    graph,
+    images,
+    revision,
+    canvas,
+    imageByUri,
+    props.onArtworkFound,
+  );
+  // The canvas outlives every render, so it reads props through this ref rather than capturing them.
+  const latest = useLatestRef<LiveProps>({ ...props, palette, onWantArtwork });
 
   const lastGraphRef = useRef<MusicGraph | null>(null);
   const lastExtraLinksRef = useRef<GraphEdge[] | null>(null);
   const lastRevisionRef = useRef(-1);
+  const homesRef = useRef<ReadonlyMap<string, string>>(new Map());
   const baseLinksRef = useRef<RenderLink[]>([]);
   const pendingFocusRef = useRef<string | null>(null);
-
-  useNodeArtwork(graph, images, revision, canvas, imageByUri);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -77,8 +87,8 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
       },
       zoomBy: (factor) => canvas?.zoomBy(factor),
       fitView: () => canvas?.fitView(),
-      capturePng: async () =>
-        containerRef.current && canvas ? canvas.capturePng(containerRef.current) : null,
+      fitNodes: (uris) => canvas?.fitNodes(uris),
+      capturePng: async () => canvas?.capturePng() ?? null,
     }),
     [canvas],
   );
@@ -86,7 +96,9 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
   const applyFixedPositions = useCallback(() => {
     const { pins, frozen } = latest.current;
     for (const node of renderNodes.values()) {
-      const pinned = pins[node.uri];
+      // Older layouts could pin an album on its own. Its saved position stays available if
+      // the profile is filtered out, but inside the profile it follows the bubble's anchor.
+      const pinned = node.hub?.type === 'user' ? undefined : pins[node.uri];
       if (pinned) {
         node.fx = pinned.x;
         node.fy = pinned.y;
@@ -106,10 +118,14 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
     if (!canvas) return;
     const graphChanged = lastGraphRef.current !== graph;
     const extraChanged = lastExtraLinksRef.current !== extraLinks;
-    if (graphChanged || extraChanged || lastRevisionRef.current !== revision)
+    const revisionChanged = graphChanged || lastRevisionRef.current !== revision;
+    if (revisionChanged) homesRef.current = profileHomes(graph);
+    if (revisionChanged || extraChanged)
       baseLinksRef.current = [...graph.links(), ...extraLinks].map((link) => ({ ...link }));
 
-    const nodes = projectNodes(graph, renderNodes).filter((node) => visibleUris.has(node.uri));
+    const nodes = projectNodes(graph, renderNodes, homesRef.current).filter((node) =>
+      visibleUris.has(node.uri),
+    );
     canvas.dropHiddenFocus(visibleUris);
 
     const links = baseLinksRef.current.filter(
@@ -117,7 +133,7 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
         visibleUris.has(endUri(link.source) ?? '') && visibleUris.has(endUri(link.target) ?? ''),
     );
     if (graphChanged) canvas.resetFit();
-    canvas.setData(nodes, links, graphChanged || extraChanged);
+    canvas.setData(nodes, links, graphChanged);
     applyFixedPositions();
     lastGraphRef.current = graph;
     lastExtraLinksRef.current = extraLinks;
@@ -131,6 +147,7 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
   }, [canvas, graph, revision, extraLinks, visibleUris, renderNodes, applyFixedPositions]);
 
   useEffect(() => canvas?.applyBackground(), [canvas, palette]);
+  useEffect(() => canvas?.nudge(), [canvas, props.guides]);
 
   useEffect(() => {
     applyFixedPositions();
@@ -142,11 +159,12 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
     canvas?.applyPhysics(!frozen);
   }, [canvas, physics, sizeByDegree, frozen]);
 
-  useEffect(() => canvas?.redraw(), [canvas, nodeColor, marked]);
+  useEffect(
+    () => canvas?.redraw(),
+    [canvas, nodeColor, marked, socialPath, musicPaths, friendHighlight],
+  );
 
-  useEffect(() => {
-    if (!canvas?.hovering) canvas?.setFocus(selectedUri ?? null);
-  }, [canvas, selectedUri]);
+  useEffect(() => canvas?.select(selectedUri ?? null), [canvas, selectedUri]);
 
   return (
     <div

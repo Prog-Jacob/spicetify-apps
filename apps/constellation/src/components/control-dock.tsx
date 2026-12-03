@@ -30,10 +30,16 @@ type Props = {
   nodes: ReactNode;
 };
 
+const PROGRESS_LABEL = {
+  expand: 'actions.expanding',
+  deep: 'deep.progress',
+  following: 'following.progress',
+} as const;
+
 const SweepStatus = ({ progress, onCancel }: { progress: SweepProgress; onCancel: () => void }) => (
   <div className="flex items-center gap-2">
     <span role="status" className="text-xs tabular-nums text-spice-subtext">
-      {t('actions.expanding', { done: progress.done, total: progress.total })}
+      {t(PROGRESS_LABEL[progress.kind], { done: progress.done, total: progress.total })}
     </span>
     <ActionButton icon="x" onClick={onCancel}>
       {t('actions.cancel')}
@@ -81,7 +87,13 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
         {collapsed && sweep && <div className={cn('px-3 py-2', PANEL_SURFACE)}>{sweep}</div>}
       </div>
 
-      <div className={cn('flex min-h-0 flex-1 flex-col', PANEL_SURFACE, collapsed && 'hidden')}>
+      <div
+        className={cn(
+          'constellation-dock flex min-h-0 flex-1 flex-col',
+          PANEL_SURFACE,
+          collapsed && 'hidden',
+        )}
+      >
         <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-2.5 pt-3">
           <span className="text-xs font-medium tabular-nums text-spice-subtext">
             {t('scale.summary', { nodes: nodeCount, links: linkCount })}

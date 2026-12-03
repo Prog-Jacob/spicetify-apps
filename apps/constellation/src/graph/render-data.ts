@@ -1,6 +1,7 @@
 import type { LinkObject } from 'force-graph';
 import type { MusicGraph } from './music-graph';
 import type { GraphNode, EdgeType } from '../types/graph';
+import { profileHomes } from './profile-homes';
 import { monogram, shortLabel, nodeRadius } from './node-style';
 
 export type RenderNode = GraphNode & {
@@ -11,13 +12,29 @@ export type RenderNode = GraphNode & {
   shortLabel: string;
   x?: number;
   y?: number;
+  vx?: number;
+  vy?: number;
   fx?: number;
   fy?: number;
+  index?: number;
+  profileUri?: string;
+  /** The neighbour whose disc this node rides in while it has no other link. */
+  hub?: RenderNode;
+  slotX?: number;
+  slotY?: number;
+  /** Outer radius of the disc of riders around this node, 0 without any. */
+  discRadius?: number;
+  /** The colour of the bubble this node anchors. */
+  tint?: string;
 };
 
 export type RenderLink = LinkObject<RenderNode> & { type: EdgeType };
 
-export const projectNodes = (graph: MusicGraph, cache: Map<string, RenderNode>): RenderNode[] => {
+export const projectNodes = (
+  graph: MusicGraph,
+  cache: Map<string, RenderNode>,
+  homes = profileHomes(graph),
+): RenderNode[] => {
   const nodes = graph.nodes();
   if (cache.size) {
     const live = new Set(nodes.map((node) => node.uri));
@@ -25,10 +42,12 @@ export const projectNodes = (graph: MusicGraph, cache: Map<string, RenderNode>):
   }
   return nodes.map((node) => {
     const degree = graph.degree(node.uri);
+    const profileUri = homes.get(node.uri);
     const existing = cache.get(node.uri);
     if (existing) {
       existing.degree = degree;
       existing.addedAt = node.addedAt;
+      existing.profileUri = profileUri;
       if (existing.label !== node.label) {
         existing.label = node.label;
         existing.monogram = monogram(node.label);
@@ -43,6 +62,7 @@ export const projectNodes = (graph: MusicGraph, cache: Map<string, RenderNode>):
       monogram: monogram(node.label),
       shortLabel: shortLabel(node.label),
       degree,
+      profileUri,
     };
     cache.set(node.uri, created);
     return created;

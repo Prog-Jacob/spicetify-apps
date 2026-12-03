@@ -79,3 +79,13 @@ test("another account's session is dropped, and an ownerless one is adopted", ()
   assert.equal(legacy.owner, 'spotify:user:b');
   assert.deepEqual(legacy.seeds, ['s']);
 });
+
+test('the following pin filter belongs to the account and a newer choice wins while restoring', () => {
+  const saved = normalizeSession({ owner: 'me', followingPinsOnly: true }, 'me');
+  assert.equal(mergeSessions(saved, emptySession()).loadFollowConnections, true);
+  assert.equal(
+    mergeSessions(saved, { ...emptySession(), loadFollowConnections: false }).loadFollowConnections,
+    false,
+  );
+  assert.equal(normalizeSession(saved, 'other').loadFollowConnections, undefined);
+});

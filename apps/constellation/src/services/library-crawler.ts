@@ -8,12 +8,25 @@ import type { LibraryContentItem } from '@shared/types';
 import { notifyError, toEpochMs, firstImageUrl, mapLimit } from '@shared/lib';
 import { paginate, fetchRootlistPlaylists, listSocialGraph } from '@shared/api';
 
+export type FollowScan = {
+  checkedAt: number;
+  done: number;
+  total: number;
+  failed: number;
+  rateLimited: boolean;
+  limitedUri?: string;
+};
+
 export type LibraryGraph = {
   graph: MusicGraph;
   images: Map<string, string>;
   /** Your own node: what the rest of the graph hangs off, and what a prune measures from. */
   rootUri: string;
   expanded: Set<string>;
+  followingUris?: Set<string>;
+  followerUris?: Set<string>;
+  followingScan?: FollowScan;
+  followingChecked?: Map<string, number>;
   /** When the library was last read from Spotify; expanding or adding does not refresh it. */
   crawledAt?: number;
 };
@@ -46,7 +59,14 @@ export async function buildLibraryGraph(
     ]),
     listSocialGraph().catch((e: unknown) => {
       notifyError(e, t('app.friendsFailed'));
-      return { following: [], followers: [], friends: [] };
+      return {
+        following: [],
+        followers: [],
+        friends: [],
+        incomplete: true,
+        followingComplete: false,
+        followersComplete: false,
+      };
     }),
   ]);
 
@@ -107,5 +127,19 @@ export async function buildLibraryGraph(
   );
   signal?.throwIfAborted();
 
-  return { graph, images, rootUri: userUri, expanded: new Set<string>(), crawledAt: Date.now() };
+  return {
+    graph,
+    images,
+    rootUri: userUri,
+    expanded: new Set<string>(),
+    crawledAt: Date.now(),
+    followerUris:
+      social.incomplete && !social.followersComplete
+        ? undefined
+        : new Set(social.followers.map((person) => person.uri)),
+    followingUris:
+      social.incomplete && !social.followingComplete
+        ? undefined
+        : new Set(social.following.map((person) => person.uri)),
+  };
 }

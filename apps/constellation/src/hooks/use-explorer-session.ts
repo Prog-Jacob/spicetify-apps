@@ -1,4 +1,5 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
+import type { PinGroup } from '../graph/profile-pins';
+import { useState, useCallback, useRef, useMemo, type SetStateAction } from 'react';
 import {
   union,
   loadSession,
@@ -7,6 +8,8 @@ import {
   persistSession,
   type ExplorerSession,
 } from '../services/session-store';
+
+const NO_HIDDEN_GROUPS: readonly PinGroup[] = [];
 
 export const useExplorerSession = () => {
   const [session, setSession] = useState<ExplorerSession>(emptySession);
@@ -89,6 +92,34 @@ export const useExplorerSession = () => {
     [mutate],
   );
 
+  const setLoadFollowConnections = useCallback(
+    (update: SetStateAction<boolean>) =>
+      mutate((s) => {
+        const next =
+          typeof update === 'function' ? update(s.loadFollowConnections ?? false) : update;
+        return s.loadFollowConnections === next ? s : { ...s, loadFollowConnections: next };
+      }),
+    [mutate],
+  );
+
+  const togglePinGroup = useCallback(
+    (group: PinGroup) =>
+      mutate((s) => {
+        const hidden = s.hiddenPinGroups ?? NO_HIDDEN_GROUPS;
+        return {
+          ...s,
+          hiddenPinGroups: hidden.includes(group)
+            ? hidden.filter((g) => g !== group)
+            : [...hidden, group],
+        };
+      }),
+    [mutate],
+  );
+  const resetPinGroups = useCallback(
+    () => mutate((s) => (s.hiddenPinGroups?.length ? { ...s, hiddenPinGroups: [] } : s)),
+    [mutate],
+  );
+
   const anchors = useMemo(
     () => union([], Object.values(session.anchors).flat()),
     [session.anchors],
@@ -99,6 +130,11 @@ export const useExplorerSession = () => {
     anchors,
     hidden: session.hidden,
     pins: session.pins,
+    loadFollowConnections: session.loadFollowConnections ?? false,
+    setLoadFollowConnections,
+    hiddenPinGroups: session.hiddenPinGroups ?? NO_HIDDEN_GROUPS,
+    togglePinGroup,
+    resetPinGroups,
     readSession,
     addSeed,
     hide,

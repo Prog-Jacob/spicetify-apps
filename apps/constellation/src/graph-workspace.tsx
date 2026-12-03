@@ -1,8 +1,10 @@
 import { t } from './i18n';
+import { debounced } from '@shared/lib';
 import { EmptyState } from '@ui/components';
 import ViewTab from './components/view-tab';
 import NodesTab from './components/nodes-tab';
 import Inspector from './components/inspector';
+import { NODE_TYPE } from './constants';
 import type { GraphNode } from './types/graph';
 import { usePhysics } from './hooks/use-physics';
 import { useReducedMotion } from '@shared/hooks';
@@ -10,6 +12,12 @@ import GraphGuide from './components/graph-guide';
 import PhysicsTab from './components/physics-tab';
 import { neighborTypes } from './graph/node-query';
 import { canExpand } from './services/expand-node';
+import { friendMatches } from './graph/friend-matches';
+import { sharedMusicPaths } from './graph/shared-music-paths';
+import { profilePinGroups, type PinGroup } from './graph/profile-pins';
+import { socialPath, socialTree } from './graph/social-path';
+import { FOLLOWING_RETRY_MS } from './services/deep-web';
+import { saveCachedLibrary } from './services/graph-cache';
 import ControlDock from './components/control-dock';
 import { useGraphView } from './hooks/use-graph-view';
 import SelectionBar from './components/selection-bar';
@@ -21,17 +29,23 @@ import type { LibraryGraph } from './services/library-crawler';
 import GraphNavControls from './components/graph-nav-controls';
 import { useGraphSelection } from './hooks/use-graph-selection';
 import type { GraphExplorer } from './hooks/use-graph-explorer';
-import React, { useId, useRef, useMemo, useCallback } from 'react';
+import React, { useId, useRef, useMemo, useEffect, useCallback } from 'react';
 import GraphExportToolbar from './components/graph-export-toolbar';
 import GraphView, { type GraphViewHandle } from './components/graph-view';
+
+const ARTWORK_SAVE_MS = 5000;
+const MAX_FRIEND_MATCHES = 8;
+// What sits on top of the canvas: the dock on the left, toolbars along the top and the bottom.
+const GUIDE_INSETS = { left: 312, top: 56, right: 12, bottom: 64 };
 
 type Props = { explorer: GraphExplorer; library: LibraryGraph };
 
 const GraphWorkspace = ({ explorer, library }: Props) => {
-  const { revision, expand, expandingUri, expandAll, pins, pinNode, unpinNode, hidden } = explorer;
+  const { revision, expand, expandingUri, expandAll, deepWeb, pins, pinNode, unpinNode, hidden } =
+    explorer;
   const { graph, rootUri, images, expanded } = library;
 
-  const controls = useGraphControls();
+  const controls = useGraphControls(explorer);
   const { lenses: lensFlags, resetFilters } = controls;
   const physics = usePhysics();
   const reducedMotion = useReducedMotion();
@@ -57,11 +71,152 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
   // a removed node stays selected, so Undo brings its inspector back
   const selected =
     selection.selected && lenses.liveSet.has(selection.selected.uri) ? selection.selected : null;
+  const profileSelected = selected?.type === NODE_TYPE.USER && selected.uri !== rootUri;
+  const profileTree = useMemo(
+    () => (profileSelected ? socialTree(view.graph, rootUri, lenses.visibleUris) : null),
+    [profileSelected, view, rootUri, lenses.visibleUris],
+  );
+  const profilePath = useMemo(
+    () => (profileTree && selected ? socialPath(profileTree, selected.uri) : []),
+    [profileTree, selected],
+  );
+  const profileBranch = useMemo(
+    () => profilePath.flatMap((uri) => view.graph.node(uri) ?? []),
+    [profilePath, view],
+  );
+  const rankedFriends = useMemo(
+    () => (lensFlags.strongFriends ? friendMatches(view.graph, rootUri, lenses.liveSet) : []),
+    [lensFlags.strongFriends, view, rootUri, lenses.liveSet],
+  );
+  const visibleMatches = useMemo(
+    () =>
+      rankedFriends
+        .filter(({ profile }) => lenses.visibleUris.has(profile.uri))
+        .slice(0, MAX_FRIEND_MATCHES),
+    [rankedFriends, lenses.visibleUris],
+  );
+  const selectedMatch = rankedFriends.find(({ profile }) => profile.uri === selected?.uri);
+  const musicPaths = useMemo(
+    () =>
+      selectedMatch
+        ? sharedMusicPaths(
+            view.graph,
+            rootUri,
+            selectedMatch.profile.uri,
+            selectedMatch.shared,
+            lenses.visibleUris,
+          )
+        : [],
+    [selectedMatch, view, rootUri, lenses.visibleUris],
+  );
+  const musicPathUris = useMemo(
+    () => musicPaths.map(({ nodes }) => nodes.map(({ uri }) => uri)),
+    [musicPaths],
+  );
+  const friendHighlight = useMemo(
+    () => ({
+      profiles: new Set(visibleMatches.map(({ profile }) => profile.uri)),
+      music: new Set(selectedMatch?.shared),
+    }),
+    [visibleMatches, selectedMatch],
+  );
+  const startDeepWeb = useCallback(() => void deepWeb(hidden), [deepWeb, hidden]);
+
+  const lastScan = useRef<{ library: LibraryGraph; retryAt: number } | null>(null);
+  const { cancelExpandAll, expandProgress, crawlPhase } = explorer;
+  const scanKind = expandProgress?.kind;
+  const retryAt = library.followingScan?.rateLimited
+    ? library.followingScan.checkedAt + FOLLOWING_RETRY_MS
+    : 0;
+  useEffect(() => {
+    if (!lensFlags.loadFollowConnections) {
+      lastScan.current = null;
+      if (scanKind === 'following') cancelExpandAll();
+      return;
+    }
+    if (
+      scanKind ||
+      crawlPhase ||
+      (lastScan.current?.library === library && lastScan.current.retryAt === retryAt)
+    )
+      return;
+    const run = () => {
+      lastScan.current = { library, retryAt };
+      void deepWeb(hidden, 'following');
+    };
+    const delay = retryAt - Date.now();
+    if (delay <= 0) run();
+    else {
+      const timer = setTimeout(run, delay);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    lensFlags.loadFollowConnections,
+    library,
+    hidden,
+    deepWeb,
+    cancelExpandAll,
+    scanKind,
+    crawlPhase,
+    retryAt,
+  ]);
 
   const viewRef = useRef<GraphViewHandle>(null);
+  const pendingMatchFocus = useRef<string | null>(null);
   const hintId = useId();
+  const groups = useMemo(
+    () => profilePinGroups(view.graph, rootUri, library.followingUris, library.followerUris),
+    [view, rootUri, library.followingUris, library.followerUris],
+  );
+  const guides = useMemo(
+    () => ({
+      goTo: (label: string, group: PinGroup) =>
+        t('graph.goToGroup', { label, group: t(`pins.${group}`) }),
+      goToSelf: t('graph.goToSelf'),
+      groups,
+      hiddenGroups: explorer.hiddenPinGroups,
+      insets: GUIDE_INSETS,
+    }),
+    [groups, explorer.hiddenPinGroups],
+  );
+  // Pictures found while browsing belong in the cache, or every session would fetch them again.
+  // They arrive by the hundred, and a save writes the whole library, so it waits for a lull.
+  const artworkSaver = useMemo(() => debounced(saveCachedLibrary, ARTWORK_SAVE_MS), []);
+  const lastArtworkSave = useRef(0);
+  const keepArtwork = useCallback(() => {
+    artworkSaver.schedule(library);
+    if (Date.now() - lastArtworkSave.current >= 4 * ARTWORK_SAVE_MS) {
+      lastArtworkSave.current = Date.now();
+      artworkSaver.flush();
+    }
+  }, [artworkSaver, library]);
+  useEffect(() => artworkSaver.flush, [artworkSaver]);
 
   const center = useCallback((uri: string) => viewRef.current?.focusNode(uri), []);
+  const fitMatch = useCallback(
+    (uri: string) => {
+      if (musicPathUris.length) viewRef.current?.fitNodes(new Set(musicPathUris.flat()));
+      else center(uri);
+    },
+    [center, musicPathUris],
+  );
+
+  const focusOnMatch = useCallback(
+    (node: GraphNode) => {
+      if (selected?.uri === node.uri) fitMatch(node.uri);
+      else {
+        pendingMatchFocus.current = node.uri;
+        select(node);
+      }
+    },
+    [fitMatch, select, selected?.uri],
+  );
+
+  useEffect(() => {
+    if (!selected || pendingMatchFocus.current !== selected.uri) return;
+    pendingMatchFocus.current = null;
+    fitMatch(selected.uri);
+  }, [fitMatch, selected]);
 
   const focusOn = useCallback(
     (node: GraphNode) => {
@@ -120,12 +275,19 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
           revision={revision}
           visibleUris={lenses.visibleUris}
           nodeColor={lenses.nodeColor}
+          tintGroups={!lensFlags.colorByCluster}
+          rootUri={rootUri}
+          guides={guides}
+          onArtworkFound={keepArtwork}
           extraLinks={lenses.extraLinks}
           sizeByDegree={lensFlags.sizeByDegree}
           physics={physics.params}
           frozen={physics.frozen}
           marked={selection.marked}
           selectedUri={selected?.uri}
+          socialPath={profilePath}
+          musicPaths={musicPathUris}
+          friendHighlight={friendHighlight}
           expanded={expanded}
           expandingUri={expandingUri}
           pins={pins}
@@ -163,61 +325,71 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
           </div>
         )}
 
-        <div className="animate-fade-in-up pointer-events-none absolute bottom-14 start-3 top-3 z-10 flex w-[var(--dock-w)] flex-col gap-2 [&>*]:pointer-events-auto">
-          <NodeSearchBox nodes={lenses.visibleNodes} onPick={focusOn} />
-          <ControlDock
-            nodeCount={graph.size}
-            linkCount={graph.linkCount}
-            progress={explorer.expandProgress}
-            onCancelExpandAll={explorer.cancelExpandAll}
-            view={
-              <ViewTab
-                visibleTypes={controls.visibleTypes}
-                onToggleType={controls.toggleType}
-                lenses={lensFlags}
-                onToggleLens={controls.toggleLens}
-                timeBounds={lenses.timeBounds}
-                since={lenses.effectiveSince}
-                onSinceChange={controls.setSince}
-                visibleNodes={lenses.visibleNodes}
-                expanded={expanded}
-                pinnedCount={Object.keys(pins).length}
-                filtersActive={filtersActive}
-                refreshing={explorer.crawlPhase !== null}
-                onResetFilters={clearEveryFilter}
-                onExpandAll={expandAll}
-                onReleasePins={explorer.releaseAllPins}
-                onReload={explorer.reload}
-              />
-            }
-            physics={
-              <PhysicsTab
-                params={physics.params}
-                frozen={physics.frozen}
-                isDefault={physics.isDefault}
-                onChange={physics.setParam}
-                onToggleFrozen={physics.toggleFrozen}
-                onReset={physics.reset}
-              />
-            }
-            nodes={
-              <NodesTab
-                nodes={lenses.liveNodes}
-                rootUri={rootUri}
-                removed={removed}
-                adding={explorer.adding}
-                onAdd={explorer.addEntity}
-                onAdded={focusOn}
-                onRemove={removeOne}
-                onRestore={restoreOne}
-                onSelect={focusOn}
-              />
-            }
-          />
-        </div>
-
-        <div className="animate-fade-in-up absolute end-3 top-3 z-10">
-          <GraphExportToolbar onExportImage={exportImage} onExportData={exportData} />
+        <div className="constellation-controls animate-fade-in-up pointer-events-none absolute inset-x-3 bottom-14 top-3 z-10 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] items-start gap-2">
+          <div className="pointer-events-auto relative z-10 w-full max-w-[var(--dock-w)]">
+            <NodeSearchBox nodes={lenses.visibleNodes} onPick={focusOn} />
+          </div>
+          <div className="pointer-events-auto justify-self-end">
+            <GraphExportToolbar onExportImage={exportImage} onExportData={exportData} />
+          </div>
+          <div className="col-span-full flex min-h-0 w-full max-w-[var(--dock-w)] flex-col self-stretch [&>*]:pointer-events-auto">
+            <ControlDock
+              nodeCount={graph.size}
+              linkCount={graph.linkCount}
+              progress={explorer.expandProgress}
+              onCancelExpandAll={explorer.cancelExpandAll}
+              view={
+                <ViewTab
+                  visibleTypes={controls.visibleTypes}
+                  onToggleType={controls.toggleType}
+                  lenses={lensFlags}
+                  onToggleLens={controls.toggleLens}
+                  hiddenPinGroups={explorer.hiddenPinGroups}
+                  onTogglePinGroup={explorer.togglePinGroup}
+                  followingScan={library.followingScan}
+                  friendMatches={visibleMatches}
+                  onSelectFriend={focusOnMatch}
+                  timeBounds={lenses.timeBounds}
+                  since={lenses.effectiveSince}
+                  onSinceChange={controls.setSince}
+                  visibleNodes={lenses.visibleNodes}
+                  expanded={expanded}
+                  pinnedCount={Object.keys(pins).length}
+                  filtersActive={filtersActive}
+                  refreshing={explorer.crawlPhase !== null}
+                  sweeping={explorer.expandProgress !== null}
+                  onResetFilters={clearEveryFilter}
+                  onExpandAll={expandAll}
+                  onDeepWeb={startDeepWeb}
+                  onReleasePins={explorer.releaseAllPins}
+                  onReload={explorer.reload}
+                />
+              }
+              physics={
+                <PhysicsTab
+                  params={physics.params}
+                  frozen={physics.frozen}
+                  isDefault={physics.isDefault}
+                  onChange={physics.setParam}
+                  onToggleFrozen={physics.toggleFrozen}
+                  onReset={physics.reset}
+                />
+              }
+              nodes={
+                <NodesTab
+                  nodes={lenses.liveNodes}
+                  rootUri={rootUri}
+                  removed={removed}
+                  adding={explorer.adding}
+                  onAdd={explorer.addEntity}
+                  onAdded={focusOn}
+                  onRemove={removeOne}
+                  onRestore={restoreOne}
+                  onSelect={focusOn}
+                />
+              }
+            />
+          </div>
         </div>
 
         <div className="animate-fade-in-up absolute bottom-4 start-3 z-30">
@@ -258,6 +430,9 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
           node={selected}
           view={view}
           image={images.get(selected.uri)}
+          socialPath={profileBranch}
+          musicPaths={musicPaths}
+          showMusicPaths={Boolean(selectedMatch)}
           expandable={canExpand(selected) && !expanded.has(selected.uri)}
           expanding={expandingUri === selected.uri}
           focused={focusUri === selected.uri}
