@@ -41,7 +41,16 @@ async function lookup(uri: string): Promise<UriMeta> {
  */
 export async function resolveUriMetadata(uris: string[]): Promise<Map<string, UriMeta>> {
   const wanted = [...new Set(uris)].filter((uri) => SUPPORTED.has(uri.split(':')[1]));
-  for (const uri of wanted) if (!cache.has(uri)) cache.set(uri, lookup(uri));
+  for (const uri of wanted)
+    if (!cache.has(uri)) {
+      cache.set(
+        uri,
+        lookup(uri).then((meta) => {
+          if (!meta.name && !meta.imageUrl) cache.delete(uri);
+          return meta;
+        }),
+      );
+    }
   const metas = await Promise.all(wanted.map((uri) => cache.get(uri)!));
   return new Map(wanted.map((uri, i) => [uri, metas[i]]));
 }

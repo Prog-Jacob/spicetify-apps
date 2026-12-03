@@ -1,5 +1,5 @@
 export { gql } from './graphql';
-export { cosmos } from './cosmos';
+export { cosmos, isRateLimited } from './cosmos';
 export { getPlaylist } from './playlist';
 export { resolveUriMetadata, type UriMeta } from './uri-metadata';
 export { listSocialGraph, type ProfileRef } from './social-graph';
