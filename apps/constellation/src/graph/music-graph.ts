@@ -38,8 +38,26 @@ export class MusicGraph {
     const known = node.credits;
     const artists = [...new Set([...(known?.artists ?? []), ...credits.artists])];
     const album = known?.album ?? credits.album;
-    if (known && known.artists.length === artists.length && known.album === album) return;
-    this.nodeByUri.set(uri, { ...node, credits: { artists, album } });
+    const newLabels = Object.entries(credits.labels ?? {}).filter(
+      ([id, label]) => label && !known?.labels?.[id],
+    );
+    if (
+      !newLabels.length &&
+      known &&
+      known.artists.length === artists.length &&
+      known.album === album
+    )
+      return;
+    this.nodeByUri.set(uri, {
+      ...node,
+      credits: {
+        artists,
+        album,
+        labels: newLabels.length
+          ? { ...known?.labels, ...Object.fromEntries(newLabels) }
+          : known?.labels,
+      },
+    });
   }
 
   addEdge(source: string, target: string, type: EdgeType, reciprocal?: true): boolean {

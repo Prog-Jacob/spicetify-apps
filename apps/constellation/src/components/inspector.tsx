@@ -154,6 +154,7 @@ const Inspector = ({
   onRemove,
   onClose,
 }: Props) => {
+  const pathHeading = t(node.type === NODE_TYPE.TRACK ? 'matches.relatedTracks' : 'matches.paths');
   const neighbors = useMemo(() => view.graph.neighbors(node.uri), [view, node]);
   const breakdown = useMemo(() => {
     const counts = new Map<NodeType, number>();
@@ -295,16 +296,17 @@ const Inspector = ({
 
         {showMusicPaths && (
           <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
-            <span className="text-xs font-semibold text-spice-text">{t('matches.paths')}</span>
+            <span className="text-xs font-semibold text-spice-text">{pathHeading}</span>
             {musicPaths.length ? (
-              <ul aria-label={t('matches.paths')} className="flex flex-col gap-2">
+              <ul aria-label={pathHeading} className="flex flex-col gap-2">
                 {musicPaths.map(({ type, nodes }) => (
                   <li key={type} className="flex flex-col gap-0.5">
-                    <span className="text-xs font-semibold text-spice-text">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-spice-text">
+                      <NodeTypeDot type={type} />
                       {t(`type.${type}`)}
                     </span>
                     <span className="break-words text-xs text-spice-subtext">
-                      {nodes.map(({ label }) => label).join(' → ')}
+                      {nodes.map((node) => node.label || t(`type.${node.type}`)).join(' → ')}
                     </span>
                   </li>
                 ))}

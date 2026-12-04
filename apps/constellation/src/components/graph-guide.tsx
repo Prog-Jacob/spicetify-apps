@@ -1,3 +1,4 @@
+import { MATCH_TYPES } from '../graph/friend-matches';
 import { t } from '../i18n';
 import { cn } from '@shared/lib';
 import { usePersistentState } from '@shared/hooks';
@@ -70,9 +71,10 @@ const GraphGuide = () => {
             <Row label={t('guide.keyboard')} />
           </ul>
           <Divider orientation="horizontal" className="mt-3 bg-spice-subtext/10" />
-          <div className="mt-3 flex flex-col gap-1.5">
-            <Swatch color={palette.link} label={t('guide.legendLibrary')} />
-            <Swatch color={palette.color.artist} label={t('guide.legendCollab')} />
+          <div className="mt-3 grid grid-cols-2 gap-1.5">
+            {MATCH_TYPES.map((type) => (
+              <Swatch key={type} color={palette.color[type]} label={t(`type.${type}`)} />
+            ))}
           </div>
           <div className="mt-4 flex justify-end">
             <ButtonSecondary buttonSize="sm" onClick={dismiss}>

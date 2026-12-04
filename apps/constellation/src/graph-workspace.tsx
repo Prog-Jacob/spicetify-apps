@@ -13,7 +13,7 @@ import PhysicsTab from './components/physics-tab';
 import { neighborTypes } from './graph/node-query';
 import { canExpand } from './services/expand-node';
 import { friendMatches } from './graph/friend-matches';
-import { sharedMusicPaths } from './graph/shared-music-paths';
+import { relatedTrackPaths, sharedMusicPaths } from './graph/shared-music-paths';
 import { profilePinGroups, type PinGroup } from './graph/profile-pins';
 import { socialPath, socialTree } from './graph/social-path';
 import { FOLLOWING_RETRY_MS } from './services/deep-web';
@@ -97,23 +97,46 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
         .slice(0, MAX_FRIEND_MATCHES),
     [rankedFriends, lenses.visibleUris],
   );
-  const selectedMatch = rankedFriends.find(({ profile }) => profile.uri === selected?.uri);
+  const markedPair =
+    selection.anchors.length === 2 &&
+    (!selected || selection.anchors.includes(selected.uri)) &&
+    selection.anchors.every(
+      (uri) => view.graph.node(uri)?.type === NODE_TYPE.USER && lenses.visibleUris.has(uri),
+    );
+  const compareFrom = markedPair ? selection.anchors[0] : rootUri;
+  const compareTo = markedPair ? selection.anchors[1] : profileSelected ? selected?.uri : undefined;
+  const selectedMatch = useMemo(() => {
+    if (!compareTo) return undefined;
+    const ranked =
+      compareFrom === rootUri
+        ? rankedFriends.find(({ profile }) => profile.uri === compareTo)
+        : undefined;
+    return ranked ?? friendMatches(view.graph, compareFrom, lenses.liveSet, [compareTo])[0];
+  }, [compareFrom, compareTo, rootUri, rankedFriends, view, lenses.liveSet]);
   const musicPaths = useMemo(
     () =>
       selectedMatch
         ? sharedMusicPaths(
             view.graph,
-            rootUri,
+            compareFrom,
             selectedMatch.profile.uri,
             selectedMatch.shared,
             lenses.visibleUris,
+            controls.visibleTypes,
           )
-        : [],
-    [selectedMatch, view, rootUri, lenses.visibleUris],
+        : selected?.type === NODE_TYPE.TRACK
+          ? relatedTrackPaths(view.graph, selected, lenses.visibleUris, controls.visibleTypes)
+          : [],
+    [selectedMatch, selected, view, compareFrom, lenses.visibleUris, controls.visibleTypes],
   );
   const musicPathUris = useMemo(
-    () => musicPaths.map(({ nodes }) => nodes.map(({ uri }) => uri)),
-    [musicPaths],
+    // A credit without a map node bridges its two visible tracks. The inspector retains its name.
+    () =>
+      musicPaths.map(({ type, nodes }) => ({
+        type,
+        uris: nodes.filter((node) => lenses.visibleUris.has(node.uri)).map((node) => node.uri),
+      })),
+    [musicPaths, lenses.visibleUris],
   );
   const friendHighlight = useMemo(
     () => ({
@@ -197,7 +220,8 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
   const center = useCallback((uri: string) => viewRef.current?.focusNode(uri), []);
   const fitMatch = useCallback(
     (uri: string) => {
-      if (musicPathUris.length) viewRef.current?.fitNodes(new Set(musicPathUris.flat()));
+      if (musicPathUris.length)
+        viewRef.current?.fitNodes(new Set(musicPathUris.flatMap((path) => path.uris)));
       else center(uri);
     },
     [center, musicPathUris],
@@ -236,7 +260,20 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
     [focus, center],
   );
 
-  const toggleNodeMark = useCallback((node: GraphNode) => toggleMark(node.uri), [toggleMark]);
+  const toggleNodeMark = useCallback(
+    (node: GraphNode) => {
+      toggleMark(node.uri);
+      const [first] = selection.anchors;
+      if (
+        node.type === NODE_TYPE.USER &&
+        selection.anchors.length === 1 &&
+        first !== node.uri &&
+        graph.node(first)?.type === NODE_TYPE.USER
+      )
+        select(node);
+    },
+    [toggleMark, selection.anchors, graph, select],
+  );
   const unpin = useCallback((node: GraphNode) => unpinNode(node.uri), [unpinNode]);
   const closeInspector = useCallback(() => select(null), [select]);
 
@@ -445,7 +482,7 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
           image={images.get(selected.uri)}
           socialPath={profileBranch}
           musicPaths={musicPaths}
-          showMusicPaths={Boolean(selectedMatch)}
+          showMusicPaths={Boolean(selectedMatch) || musicPaths.length > 0}
           expandable={canExpand(selected) && !expanded.has(selected.uri)}
           expanding={expandingUri === selected.uri}
           focused={focusUri === selected.uri}

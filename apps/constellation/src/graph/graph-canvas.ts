@@ -1,13 +1,13 @@
 import ForceGraph from 'force-graph';
 import { pickDot, wheelPan } from './map-pointer';
-import { EDGE_TYPE } from '../constants';
 import type { GraphPalette } from './theme';
-import { openUriInClient } from '@shared/lib';
+import { connectionType, paintConnectionPath } from './connection-lines';
+import { openUriInClient, withAlpha } from '@shared/lib';
 import type { MusicGraph } from './music-graph';
 import { neighborhoodUris } from './node-query';
 import { profilePinColor, showsProfileRim } from './profile-pins';
 import { directFriends } from './social-path';
-import type { GraphNode } from '../types/graph';
+import type { GraphNode, NodeType } from '../types/graph';
 import { canExpand } from '../services/expand-node';
 import { COVER_FROM_PX, GlLayer, parseColor } from './gl-layer';
 import { CoverAtlas } from './covers';
@@ -94,7 +94,7 @@ export type LiveProps = {
   selectedUri?: string;
   /** Ordered profile route from the signed-in user to the selected profile. */
   socialPath?: readonly string[];
-  musicPaths?: readonly (readonly string[])[];
+  musicPaths?: readonly { type: NodeType; uris: readonly string[] }[];
   friendHighlight?: { profiles: ReadonlySet<string>; music: ReadonlySet<string> };
   pins: PinnedPositions;
   nodeColor: (node: RenderNode) => string;
@@ -228,15 +228,10 @@ export class GraphCanvas {
       .linkVisibility(() => this.gl === null)
       .linkColor((link) => {
         const { palette } = this.live;
-        if (this.isStrongFriendLink(link)) return palette.accent;
-        if (isIncident(link, this.hotUri)) return palette.color.artist;
-        return link.type === EDGE_TYPE.COLLABORATED ? palette.color.artist : palette.link;
+        const color = palette.color[connectionType(link.type, endNode(link.target)?.type)];
+        return isIncident(link, this.hotUri) ? color : withAlpha(color, 0.32);
       })
-      .linkWidth((link) => {
-        if (this.isStrongFriendLink(link)) return 3;
-        if (isIncident(link, this.hotUri)) return 2;
-        return link.type === EDGE_TYPE.COLLABORATED ? 1.5 : 1;
-      })
+      .linkWidth((link) => (isIncident(link, this.hotUri) ? 1.4 : 0.85))
       .showPointerCursor(false)
       .onNodeClick((_node, event) => this.clickAt(event))
       .onLinkClick((_link, event) => this.clickAt(event))
@@ -325,8 +320,9 @@ export class GraphCanvas {
     this.guides = host
       ? new Guides(
           host,
-          (uri) => {
+          (uri, event) => {
             const node = this.renderNodes.get(uri);
+            if (node && event.shiftKey) return this.live.onToggleMark(node);
             if (node) this.live.onSelect(node);
             this.centerOn(uri);
           },
@@ -431,18 +427,6 @@ export class GraphCanvas {
     return this.focusLive ? this.focusUri : null;
   }
 
-  private isStrongFriendLink(link: RenderLink): boolean {
-    const { rootUri, friendHighlight } = this.live;
-    if (!rootUri || !friendHighlight?.profiles.size || link.type !== EDGE_TYPE.FOLLOWS)
-      return false;
-    const source = endNode(link.source)?.uri;
-    const target = endNode(link.target)?.uri;
-    return (
-      (source === rootUri && target !== undefined && friendHighlight.profiles.has(target)) ||
-      (target === rootUri && source !== undefined && friendHighlight.profiles.has(source))
-    );
-  }
-
   // The focus follows the selection, or else whatever the pointer has come to rest on.
   private settleFocus(delay: number): void {
     clearTimeout(this.hoverTimer);
@@ -518,7 +502,7 @@ export class GraphCanvas {
     this.dimNow = dim;
     const hot = this.hotUri;
     const branch = new Set(live.socialPath);
-    for (const path of live.musicPaths ?? []) for (const uri of path) branch.add(uri);
+    for (const path of live.musicPaths ?? []) for (const uri of path.uris) branch.add(uri);
 
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i];
@@ -559,23 +543,19 @@ export class GraphCanvas {
       ),
     );
 
-    const plain = parseColor(live.palette.link);
-    const accent = parseColor(live.palette.color.artist);
-    const matched = parseColor(live.palette.accent);
     for (let i = 0; i < links.length; i += 1) {
       const link = links[i];
       const source = endNode(link.source);
       const target = endNode(link.target);
       const lit = isIncident(link, hot);
-      const strong = this.isStrongFriendLink(link);
-      const joined = link.type === EDGE_TYPE.COLLABORATED;
       const within = source?.hub === target || target?.hub === source;
+      const color = live.palette.color[connectionType(link.type, target?.type)];
       gl.styleLink(
         i,
-        strong ? matched : lit || joined ? accent : plain,
-        strong || lit || within ? 1 : CROSS_LINK_ALPHA,
-        strong ? 3 : lit ? 2 : joined ? 1.5 : 1,
-        !strong && !lit,
+        parseColor(color),
+        lit ? 0.85 : within ? 0.32 : 0.32 * CROSS_LINK_ALPHA,
+        lit ? 1.4 : 0.85,
+        !lit,
       );
     }
     gl.commitStyles();
@@ -669,10 +649,13 @@ export class GraphCanvas {
     const pixelRatio = this.surface.width / (this.surface.clientWidth || this.surface.width);
     this.missingArtwork.length = 0;
     if (!gl) this.paintBackdrops(ctx);
-    if (live.socialPath?.length)
-      this.paintPaths(ctx, scale, [live.socialPath], live.palette.accent);
-    if (live.musicPaths?.length)
-      this.paintPaths(ctx, scale, live.musicPaths, live.palette.color.album);
+    if (live.socialPath?.length) this.paintPath(ctx, scale, live.socialPath, 'user', false);
+    if (live.rootUri && (!live.selectedUri || live.selectedUri === live.rootUri)) {
+      for (const uri of live.friendHighlight?.profiles ?? [])
+        this.paintPath(ctx, scale, [live.rootUri, uri], 'user', true);
+    }
+    for (const path of live.musicPaths ?? [])
+      this.paintPath(ctx, scale, path.uris, path.type, true);
 
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i];
@@ -780,36 +763,23 @@ export class GraphCanvas {
     );
   }
 
-  private paintPaths(
+  private paintPath(
     ctx: CanvasRenderingContext2D,
     scale: number,
-    paths: readonly (readonly string[])[],
-    color: string,
+    uris: readonly string[],
+    type: NodeType,
+    glow: boolean,
   ): void {
-    ctx.save();
-    ctx.beginPath();
-    for (const path of paths) {
-      let connected = false;
-      for (const uri of path) {
-        const node = this.renderNodes.get(uri);
-        if (node?.x === undefined || node.y === undefined) {
-          connected = false;
-          continue;
-        }
-        if (connected) ctx.lineTo(node.x, node.y);
-        else ctx.moveTo(node.x, node.y);
-        connected = true;
-      }
-    }
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 6 / scale;
-    ctx.strokeStyle = this.live.palette.background;
-    ctx.stroke();
-    ctx.lineWidth = 3 / scale;
-    ctx.strokeStyle = color;
-    ctx.stroke();
-    ctx.restore();
+    paintConnectionPath(
+      ctx,
+      scale,
+      uris,
+      this.renderNodes,
+      this.radiusOf,
+      this.live.palette.color[type],
+      type,
+      glow,
+    );
   }
 
   // Without the GPU layer the bubbles' backdrops are a handful of plain discs.

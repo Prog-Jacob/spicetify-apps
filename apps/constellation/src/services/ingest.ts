@@ -68,7 +68,12 @@ export const ingestPlaylistTracks = (
     if (!item.uri.startsWith(SPOTIFY_URI.TRACK)) continue;
     graph.addNode({ uri: item.uri, type: NODE_TYPE.TRACK, label: item.name });
     graph.addEdge(playlistUri, item.uri, EDGE_TYPE.CONTAINS);
+    const labels: Record<string, string> = {};
+    for (const ref of [item.album, ...(item.artists ?? [])]) {
+      if (ref?.uri && ref.name) labels[ref.uri] = ref.name;
+    }
     graph.rememberTrackCredits(item.uri, {
+      labels,
       artists: (item.artists ?? []).flatMap(({ uri }) =>
         typeof uri === 'string' && uri.startsWith(SPOTIFY_URI.ARTIST) ? [uri] : [],
       ),

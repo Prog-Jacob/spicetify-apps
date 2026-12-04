@@ -64,7 +64,7 @@ export class Guides {
 
   constructor(
     host: HTMLElement,
-    private readonly onPick: (uri: string) => void,
+    private readonly onPick: (uri: string, event: MouseEvent) => void,
     private readonly onHover: (uri: string | null) => void,
   ) {
     this.layer = document.createElement('div');
@@ -139,7 +139,7 @@ export class Guides {
       button.addEventListener(type, (event) => event.stopPropagation());
     button.addEventListener('click', (event) => {
       event.stopPropagation();
-      this.onPick(node.uri);
+      this.onPick(node.uri, event);
     });
     this.layer.append(button);
     const chip: Chip = {
