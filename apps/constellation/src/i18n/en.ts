@@ -56,7 +56,8 @@ const en = {
   'filters.noneVisible': 'Every item is hidden by the type, date, or connection filters.',
   'lens.label': 'Lenses',
 
-  'panel.hide': 'Hide',
+  'panel.hide': 'Hide panel',
+  'panel.show': 'Show panel',
 
   'dock.title': 'Controls',
   'dock.view': 'View',

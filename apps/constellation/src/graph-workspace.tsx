@@ -7,7 +7,7 @@ import Inspector from './components/inspector';
 import { NODE_TYPE } from './constants';
 import type { GraphNode } from './types/graph';
 import { usePhysics } from './hooks/use-physics';
-import { useReducedMotion } from '@shared/hooks';
+import { useReducedMotion, usePersistentState } from '@shared/hooks';
 import GraphGuide from './components/graph-guide';
 import PhysicsTab from './components/physics-tab';
 import { neighborTypes } from './graph/node-query';
@@ -45,6 +45,8 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
     explorer;
   const { graph, rootUri, images, expanded } = library;
 
+  const [dockCollapsed, setDockCollapsed] = usePersistentState('dockCollapsed', false);
+  const searchId = useId();
   const controls = useGraphControls(explorer);
   const { lenses: lensFlags, resetFilters } = controls;
   const physics = usePhysics();
@@ -175,9 +177,9 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
       goToSelf: t('graph.goToSelf'),
       groups,
       hiddenGroups: explorer.hiddenPinGroups,
-      insets: GUIDE_INSETS,
+      insets: dockCollapsed ? { ...GUIDE_INSETS, left: 12 } : GUIDE_INSETS,
     }),
-    [groups, explorer.hiddenPinGroups],
+    [groups, explorer.hiddenPinGroups, dockCollapsed],
   );
   // Pictures found while browsing belong in the cache, or every session would fetch them again.
   // They arrive by the hundred, and a save writes the whole library, so it waits for a lull.
@@ -326,14 +328,23 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
         )}
 
         <div className="constellation-controls animate-fade-in-up pointer-events-none absolute inset-x-3 bottom-14 top-3 z-10 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] items-start gap-2">
-          <div className="pointer-events-auto relative z-10 w-full max-w-[var(--dock-w)]">
+          <div
+            id={searchId}
+            hidden={dockCollapsed}
+            className="pointer-events-auto relative z-10 w-full max-w-[var(--dock-w)]"
+          >
             <NodeSearchBox nodes={lenses.visibleNodes} onPick={focusOn} />
           </div>
           <div className="pointer-events-auto justify-self-end">
             <GraphExportToolbar onExportImage={exportImage} onExportData={exportData} />
           </div>
-          <div className="col-span-full flex min-h-0 w-full max-w-[var(--dock-w)] flex-col self-stretch [&>*]:pointer-events-auto">
+          <div
+            className={`flex min-h-0 max-w-[var(--dock-w)] flex-col [&>*]:pointer-events-auto ${dockCollapsed ? 'order-first w-fit self-start' : 'col-span-full w-full self-stretch'}`}
+          >
             <ControlDock
+              collapsed={dockCollapsed}
+              onCollapse={setDockCollapsed}
+              searchId={searchId}
               nodeCount={graph.size}
               linkCount={graph.linkCount}
               progress={explorer.expandProgress}
@@ -405,7 +416,9 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
         </div>
 
         {(selection.marked.size > 0 || undoable.length > 0) && (
-          <div className="pointer-events-none absolute inset-x-3 bottom-4 z-10 flex justify-center [&>*]:pointer-events-auto md:start-[calc(var(--dock-w)+1.5rem)] md:end-32">
+          <div
+            className={`pointer-events-none absolute inset-x-3 bottom-4 z-10 flex justify-center [&>*]:pointer-events-auto md:end-32 ${dockCollapsed ? '' : 'md:start-[calc(var(--dock-w)+1.5rem)]'}`}
+          >
             <SelectionBar
               count={selection.marked.size}
               undoCount={undoable.length}
