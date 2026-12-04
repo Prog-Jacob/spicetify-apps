@@ -81,8 +81,9 @@ export function friendMatches(
   graph: MusicGraph,
   rootUri: string,
   live: ReadonlySet<string>,
+  profiles: readonly string[] = directFriends(graph, rootUri),
 ): FriendMatch[] {
-  const friends = directFriends(graph, rootUri).filter((uri) => live.has(uri));
+  const friends = profiles.filter((uri) => live.has(uri));
   if (!friends.length) return [];
 
   const own = profileMusic(graph, rootUri, live);

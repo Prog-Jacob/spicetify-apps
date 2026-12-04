@@ -3,7 +3,7 @@ import type { NODE_TYPE, EDGE_TYPE } from '../constants';
 export type NodeType = (typeof NODE_TYPE)[keyof typeof NODE_TYPE];
 export type EdgeType = (typeof EDGE_TYPE)[keyof typeof EDGE_TYPE];
 
-export type TrackCredits = { artists: string[]; album?: string };
+export type TrackCredits = { artists: string[]; album?: string; labels?: Record<string, string> };
 
 export type GraphNode = {
   uri: string;

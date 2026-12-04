@@ -61,7 +61,7 @@ The result is exact. An item stays only if a route passes through it without goi
 
 Under **View**, the profile pins show mutual follows in purple (**Friends**), outgoing follows in white (**Contacts**) and incoming follows in gray (**Ignored**). Your own pin is green. Zoom in on a profile to see the same color around its portrait. Click an arrow at the edge of the map to return to that profile.
 
-**Strongest connections** ranks direct connections by the tracks, artists, albums and playlists they share with you in the graph. Select a match to see how each profile connects to the same music. **Deep Web** follows public profile connections beyond the first hop.
+**Strongest connections** ranks direct connections by the tracks, artists, albums and playlists they share with you in the graph. Click a profile to compare it with your own, or Shift-click two profiles to compare them. Each shared category gets a highlighted example path in its own color. Two different tracks can match through the album or artist in their Spotify credits. Select a track to see examples from the same album, artist or playlist. **Deep Web** follows public profile connections beyond the first hop.
 
 ![Profile pins and playlists in a sample library](preview/profile-map.webp)
 
