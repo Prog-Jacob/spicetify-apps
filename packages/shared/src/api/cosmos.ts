@@ -1,5 +1,26 @@
 type Body = Spicetify.CosmosAsync.Body;
 
+const rateLimitCode = (code: unknown): boolean =>
+  code === 429 || code === '429' || code === 'TOO_MANY_REQUESTS' || code === 'RATE_LIMITED';
+
+const hasRateLimitStatus = (value: unknown): boolean => {
+  if (rateLimitCode(value)) return true;
+  if (!value || typeof value !== 'object') return false;
+  const { status, statusCode, code } = value as Record<string, unknown>;
+  return rateLimitCode(status) || rateLimitCode(statusCode) || rateLimitCode(code);
+};
+
+export const isRateLimited = (value: unknown): boolean => {
+  if (hasRateLimitStatus(value)) return true;
+  if (!value || typeof value !== 'object') return false;
+  const { cause, error, response, extensions, errors } = value as Record<string, unknown>;
+  return (
+    [cause, error, response, extensions].some(hasRateLimitStatus) ||
+    (Array.isArray(errors) &&
+      errors.some((entry) => hasRateLimitStatus(entry) || hasRateLimitStatus(entry?.extensions)))
+  );
+};
+
 // CosmosAsync may resolve with error bodies instead of throwing.
 export const validateResponse = <T>(response: unknown, context: string, rejectNull = false): T => {
   if (response == null) {
@@ -12,7 +33,9 @@ export const validateResponse = <T>(response: unknown, context: string, rejectNu
   if ('error' in res) {
     if (typeof res.error === 'string') throw new Error(`${context}: ${res.error}`);
     const err = res.error as { status?: number; message?: string };
-    throw new Error(`${context}: ${err.status ?? 'unknown'} — ${err.message ?? 'no details'}`);
+    throw new Error(`${context}: ${err.status ?? 'unknown'} — ${err.message ?? 'no details'}`, {
+      cause: err.status,
+    });
   }
 
   return response as T;
@@ -32,7 +55,7 @@ const request = async (url: string): Promise<unknown> => {
       responseType: 'json',
       authorize: true,
     });
-    if (!res.ok) throw new Error(`${url}: ${res.status || 'network error'}`);
+    if (!res.ok) throw new Error(`${url}: ${res.status || 'network error'}`, { cause: res.status });
     return res.body;
   }
   const template = localStorage.getItem('spicetify:corsProxyTemplate') ?? CORS_PROXY;

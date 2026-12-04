@@ -57,6 +57,16 @@ Shift-click two or more items, then turn on **Paths between**. Only the items on
 
 The result is exact. An item stays only if a route passes through it without going back. A playlist that hangs off one pick does not count as a link. The **Detour** slider allows routes that are longer than the shortest one, in extra hops.
 
+## Profiles and shared music
+
+Under **View**, the profile pins show mutual follows in purple (**Friends**), outgoing follows in white (**Contacts**) and incoming follows in gray (**Ignored**). Your own pin is green. Zoom in on a profile to see the same color around its portrait. Click an arrow at the edge of the map to return to that profile.
+
+**Strongest connections** ranks direct connections by the tracks, artists, albums and playlists they share with you in the graph. Click a profile to compare it with your own, or Shift-click two profiles to compare them. Each shared category gets a highlighted example path in its own color. Two different tracks can match through the album or artist in their Spotify credits. Select a track to see examples from the same album, artist or playlist. **Deep Web** follows public profile connections beyond the first hop.
+
+![Profile pins and playlists in a sample library](preview/profile-map.webp)
+
+![Shared music paths between two sample profiles](preview/shared-music-paths.webp)
+
 ## Controls
 
 Open **Controls** for three tabs.
@@ -87,6 +97,8 @@ Open **Controls** for three tabs.
 
 Sliders for **Repulsion**, **Link length**, **Gravity** and **Spacing** change the layout live. **Freeze** stops all movement. **Reset** sets the defaults again.
 
+Playlists group their tracks into bubbles. When a track appears in several playlists, it sits in the smallest one and keeps links to the others. **Spacing** adjusts the gaps within and between bubbles.
+
 </details>
 
 <details>
@@ -107,6 +119,8 @@ Sliders for **Repulsion**, **Link length**, **Gravity** and **Spacing** change t
 
 ## More
 
+- **Large libraries.** The graph uses WebGL when available. It hides overlapping labels as the map gets denser.
+- **Cover art.** Constellation loads visible artwork and caches up to 512 MiB locally. A close-up can use a cached thumbnail while offline.
 - **Fast return.** Your last graph opens at once. After 6 hours, the app reads your library again in the background and keeps your expansions.
 - **Your setup stays.** Pins, physics and view settings are kept between sessions.
 - **English and Arabic.** The app follows Spotify's language setting.

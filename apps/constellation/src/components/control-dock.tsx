@@ -3,14 +3,8 @@ import { cn } from '@shared/lib';
 import { usePersistentState } from '@shared/hooks';
 import { FOCUS_RING, PANEL_SURFACE } from '@ui/styles';
 import type { SweepProgress } from '../hooks/use-expand-all';
-import React, { useRef, createContext, type ReactNode } from 'react';
-import {
-  IconButton,
-  ActionButton,
-  type Segment,
-  SpicetifyIcon,
-  SegmentedTabs,
-} from '@ui/components';
+import React, { useId, useRef, createContext, type ReactNode } from 'react';
+import { ActionButton, type Segment, SpicetifyIcon, SegmentedTabs } from '@ui/components';
 
 const TAB_IDS = ['view', 'physics', 'nodes'] as const;
 type TabId = (typeof TAB_IDS)[number];
@@ -21,6 +15,9 @@ const panelId = (id: TabId) => `dock-panel-${id}`;
 export const PanelVisible = createContext(true);
 
 type Props = {
+  collapsed: boolean;
+  onCollapse: (collapsed: boolean) => void;
+  searchId: string;
   nodeCount: number;
   linkCount: number;
   progress: SweepProgress | null;
@@ -30,10 +27,16 @@ type Props = {
   nodes: ReactNode;
 };
 
+const PROGRESS_LABEL = {
+  expand: 'actions.expanding',
+  deep: 'deep.progress',
+  following: 'following.progress',
+} as const;
+
 const SweepStatus = ({ progress, onCancel }: { progress: SweepProgress; onCancel: () => void }) => (
   <div className="flex items-center gap-2">
     <span role="status" className="text-xs tabular-nums text-spice-subtext">
-      {t('actions.expanding', { done: progress.done, total: progress.total })}
+      {t(PROGRESS_LABEL[progress.kind], { done: progress.done, total: progress.total })}
     </span>
     <ActionButton icon="x" onClick={onCancel}>
       {t('actions.cancel')}
@@ -41,8 +44,17 @@ const SweepStatus = ({ progress, onCancel }: { progress: SweepProgress; onCancel
   </div>
 );
 
-const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...panels }: Props) => {
-  const [collapsed, setCollapsed] = usePersistentState('dockCollapsed', false);
+const ControlDock = ({
+  collapsed,
+  onCollapse,
+  searchId,
+  nodeCount,
+  linkCount,
+  progress,
+  onCancelExpandAll,
+  ...panels
+}: Props) => {
+  const dockId = useId();
   const [tab, setTab] = usePersistentState<TabId>('dockTab', 'view');
   const segments: Segment<TabId>[] = TAB_IDS.map((id) => ({ id, label: t(`dock.${id}`) }));
 
@@ -50,7 +62,7 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
   const collapseRef = useRef<HTMLButtonElement>(null);
   // the clicked toggle hides itself, so focus follows to its counterpart
   const toggle = (next: boolean) => {
-    setCollapsed(next);
+    onCollapse(next);
     requestAnimationFrame(() => (next ? expandRef : collapseRef).current?.focus());
   };
   const sweep = progress && <SweepStatus progress={progress} onCancel={onCancelExpandAll} />;
@@ -68,6 +80,7 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
           ref={expandRef}
           type="button"
           aria-expanded={false}
+          aria-controls={`${searchId} ${dockId}`}
           onClick={() => toggle(false)}
           className={cn(
             'flex items-center gap-2 self-start px-3 py-2 text-xs font-medium text-spice-text',
@@ -76,25 +89,32 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
           )}
         >
           <SpicetifyIcon icon="list-view" size={14} />
-          {t('dock.title')}
+          {t('panel.show')}
         </button>
         {collapsed && sweep && <div className={cn('px-3 py-2', PANEL_SURFACE)}>{sweep}</div>}
       </div>
 
-      <div className={cn('flex min-h-0 flex-1 flex-col', PANEL_SURFACE, collapsed && 'hidden')}>
+      <div
+        id={dockId}
+        className={cn(
+          'constellation-dock flex min-h-0 flex-1 flex-col',
+          PANEL_SURFACE,
+          collapsed && 'hidden',
+        )}
+      >
         <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-2.5 pt-3">
           <span className="text-xs font-medium tabular-nums text-spice-subtext">
             {t('scale.summary', { nodes: nodeCount, links: linkCount })}
           </span>
-          <IconButton
+          <ActionButton
             ref={collapseRef}
             icon="minimize"
-            label={t('panel.hide')}
             aria-expanded
+            aria-controls={`${searchId} ${dockId}`}
             onClick={() => toggle(true)}
-            size={13}
-            className="size-7"
-          />
+          >
+            {t('panel.hide')}
+          </ActionButton>
         </div>
 
         {!collapsed && sweep && <div className="shrink-0 px-3.5 pb-2.5">{sweep}</div>}

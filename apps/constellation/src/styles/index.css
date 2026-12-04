@@ -1,3 +1,49 @@
 @import '../../../../packages/shared/src/styles/spicetify-tailwind.css';
 @source "../../../../packages/ui/src";
 @source "..";
+
+/* Use a paired foreground and background even if the Spotify theme omits its accent. */
+.constellation-dock button[aria-pressed='true'] {
+  background-color: #a4a4ab;
+  border-color: #b6b6bd;
+  color: #201b26;
+}
+
+.constellation-dock button[aria-pressed='true']::before {
+  content: '';
+  box-sizing: border-box;
+  width: 0.4rem;
+  height: 0.68rem;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.constellation-profile-pin:is(:hover, :focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.constellation-controls :is(input, button, [role='listbox']) {
+  -webkit-app-region: no-drag;
+}
+
+.constellation-content {
+  container: constellation / inline-size;
+}
+
+.constellation-controls:has([role='listbox']) {
+  z-index: 25;
+}
+
+@container constellation (max-width: 24rem) {
+  .constellation-controls {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .constellation-inspector {
+    top: 6rem;
+  }
+}

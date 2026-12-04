@@ -1,11 +1,9 @@
-import { NODE_TYPE } from '../constants';
-import { loadImage } from '../graph/node-paint';
-import { resolveUriMetadata } from '@shared/api';
 import type { MusicGraph } from '../graph/music-graph';
 import type { GraphCanvas } from '../graph/graph-canvas';
-import { useRef, useState, useEffect, useDeferredValue } from 'react';
+import { ArtworkFinder, type ArtworkRequest } from '../services/artwork-finder';
+import { useRef, useEffect, useCallback, useDeferredValue } from 'react';
 
-const REPAINT_THROTTLE_MS = 250;
+const REPAINT_THROTTLE_MS = 120;
 
 export const useNodeArtwork = (
   graph: MusicGraph,
@@ -13,61 +11,52 @@ export const useNodeArtwork = (
   revision: number,
   canvas: GraphCanvas | null,
   imageByUri: Map<string, string>,
-): void => {
-  const [attempted] = useState(() => new Set<string>());
-  const repaintPending = useRef(false);
-  const lastGraph = useRef<MusicGraph | null>(null);
+  onFound?: () => void,
+): ((uri: string) => ArtworkRequest) => {
+  const finder = useRef<ArtworkFinder | null>(null);
   const settledRevision = useDeferredValue(revision);
 
   useEffect(() => {
-    if (!canvas) return;
-
-    if (lastGraph.current !== graph) {
-      lastGraph.current = graph;
-      const live = new Set(graph.nodes().map((node) => node.uri));
-      for (const uri of attempted) if (!live.has(uri)) attempted.delete(uri);
-      for (const uri of imageByUri.keys()) if (!live.has(uri)) imageByUri.delete(uri);
-    }
-
+    imageByUri.clear();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let dirty = false;
+    const publish = () => {
+      if (dirty) onFound?.();
+      dirty = false;
+    };
     const repaint = () => {
-      if (repaintPending.current) return;
-      repaintPending.current = true;
-      setTimeout(() => {
-        repaintPending.current = false;
-        canvas?.resume();
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        publish();
+        canvas?.artworkChanged();
       }, REPAINT_THROTTLE_MS);
     };
-    const show = (uri: string, url: string) => {
-      if (imageByUri.get(uri) === url) return;
-      imageByUri.set(uri, url);
-      loadImage(url, repaint);
-    };
-
-    for (const [uri, url] of images) show(uri, url);
-
-    const pending: string[] = [];
-    for (const node of graph.nodes()) {
-      if (node.type !== NODE_TYPE.TRACK && !imageByUri.has(node.uri) && !attempted.has(node.uri)) {
-        attempted.add(node.uri);
-        pending.push(node.uri);
-      }
-    }
-
-    let cancelled = false;
-    let settled = false;
-    if (pending.length)
-      void resolveUriMetadata(pending).then((metas) => {
-        settled = true;
-        if (cancelled) return;
-        for (const [uri, meta] of metas)
-          if (meta.imageUrl && !imageByUri.has(uri)) show(uri, meta.imageUrl);
+    const lookup = new ArtworkFinder(
+      graph,
+      imageByUri,
+      (uri, url) => {
+        if (imageByUri.has(uri)) return;
+        imageByUri.set(uri, url);
+        images.set(uri, url);
+        dirty = true;
         repaint();
-      });
-
+      },
+      repaint,
+    );
+    finder.current = lookup;
     return () => {
-      cancelled = true;
-      // cancelled mid-lookup, so the next run retries
-      if (!settled) for (const uri of pending) attempted.delete(uri);
+      lookup.close();
+      clearTimeout(timer);
+      publish();
+      finder.current = null;
     };
-  }, [graph, images, settledRevision, imageByUri, attempted, canvas]);
+  }, [graph, images, imageByUri, canvas, onFound]);
+
+  useEffect(() => {
+    for (const [uri, url] of images) imageByUri.set(uri, url);
+    canvas?.artworkChanged();
+  }, [graph, images, imageByUri, canvas, onFound, settledRevision]);
+
+  return useCallback((uri: string) => finder.current?.want(uri) ?? false, []);
 };

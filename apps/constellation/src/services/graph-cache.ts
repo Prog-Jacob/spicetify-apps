@@ -1,6 +1,6 @@
 import { nameLikedSongs } from './liked-songs';
 import { idbStore, debounced } from '@shared/lib';
-import type { LibraryGraph } from './library-crawler';
+import type { LibraryGraph, FollowScan } from './library-crawler';
 import {
   toSnapshot,
   fromSnapshot,
@@ -22,6 +22,10 @@ export type CachedLibrary = {
   rootUri: string;
   images?: [string, string][];
   expanded?: string[];
+  followingUris?: string[];
+  followerUris?: string[];
+  followingScan?: FollowScan;
+  followingChecked?: [string, number][];
 };
 
 /** `fresh` means the crawl can be skipped: re-reading the library would only reshuffle it. */
@@ -50,12 +54,26 @@ export const loadCachedLibrary = async (): Promise<CachedRead | null> => {
       images: new Map(cached.images ?? []),
       expanded: new Set(cached.expanded ?? []),
       crawledAt: cached.crawledAt,
+      followerUris: cached.followerUris && new Set(cached.followerUris),
+      followingUris: cached.followingUris && new Set(cached.followingUris),
+      followingScan: cached.followingScan,
+      followingChecked: new Map(cached.followingChecked),
     },
   };
 };
 
 const writer = debounced(
-  ({ graph, images, expanded, rootUri, crawledAt }: LibraryGraph) =>
+  ({
+    graph,
+    images,
+    expanded,
+    rootUri,
+    crawledAt,
+    followingUris,
+    followerUris,
+    followingScan,
+    followingChecked,
+  }: LibraryGraph) =>
     void store.set(KEY, {
       savedAt: Date.now(),
       crawledAt,
@@ -63,6 +81,10 @@ const writer = debounced(
       rootUri,
       images: [...images],
       expanded: [...expanded],
+      followerUris: followerUris && [...followerUris],
+      followingUris: followingUris && [...followingUris],
+      followingScan,
+      followingChecked: followingChecked && [...followingChecked],
     } satisfies CachedLibrary),
   WRITE_DEBOUNCE_MS,
 );

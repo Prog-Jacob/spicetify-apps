@@ -1,15 +1,17 @@
 import { t } from '../i18n';
 import NodeRow from './node-row';
+import { watchArtwork } from '../services/artwork-image';
 import { NODE_TYPE } from '../constants';
 import NodeTypeDot from './node-type-dot';
 import { monogram } from '../graph/node-style';
+import type { SharedMusicPath } from '../graph/shared-music-paths';
 import { RemoveMenu } from './remove-type-menu';
 import { cn, openUriInClient } from '@shared/lib';
 import { FOCUS_RING, PANEL_SURFACE } from '@ui/styles';
 import type { GraphView } from '../hooks/use-graph-view';
 import type { NodeType, GraphNode } from '../types/graph';
 import { useGraphPalette } from '../hooks/use-graph-palette';
-import React, { memo, useMemo, useRef, useEffect } from 'react';
+import React, { memo, useMemo, useRef, useEffect, useState } from 'react';
 import {
   Artwork,
   IconButton,
@@ -34,6 +36,9 @@ type Props = {
   node: GraphNode;
   view: GraphView;
   image?: string;
+  socialPath: readonly GraphNode[];
+  musicPaths: readonly SharedMusicPath[];
+  showMusicPaths: boolean;
   expandable: boolean;
   expanding: boolean;
   focused: boolean;
@@ -53,9 +58,11 @@ type Props = {
 
 const NodeAvatar = ({ node, image }: { node: GraphNode; image?: string }) => {
   const palette = useGraphPalette();
+  const [src, setSrc] = useState<string>();
+  useEffect(() => (image ? watchArtwork(image, 'large', setSrc) : undefined), [image]);
   return (
     <Artwork
-      src={image}
+      src={src}
       size={48}
       shape={ROUND.has(node.type) ? 'circle' : 'square'}
       className="shadow-md"
@@ -129,6 +136,9 @@ const Inspector = ({
   node,
   view,
   image,
+  socialPath,
+  musicPaths,
+  showMusicPaths,
   expandable,
   expanding,
   focused,
@@ -144,6 +154,7 @@ const Inspector = ({
   onRemove,
   onClose,
 }: Props) => {
+  const pathHeading = t(node.type === NODE_TYPE.TRACK ? 'matches.relatedTracks' : 'matches.paths');
   const neighbors = useMemo(() => view.graph.neighbors(node.uri), [view, node]);
   const breakdown = useMemo(() => {
     const counts = new Map<NodeType, number>();
@@ -179,7 +190,7 @@ const Inspector = ({
         onClose();
       }}
       className={cn(
-        'animate-fade-in-up absolute bottom-16 end-3 top-14 z-20 flex w-80 flex-col overflow-hidden',
+        'constellation-inspector animate-fade-in-up absolute bottom-16 end-3 top-14 z-20 flex w-80 flex-col overflow-hidden',
         PANEL_SURFACE,
       )}
     >
@@ -214,7 +225,7 @@ const Inspector = ({
 
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 [mask-image:linear-gradient(to_bottom,transparent,#000_16px,#000_calc(100%-16px),transparent)]">
         <div className="flex items-start gap-3">
-          <NodeAvatar node={node} image={image} />
+          <NodeAvatar key={image} node={node} image={image} />
           <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
             <TextComponent as="h2" variant="alto" weight="bold">
               {node.label}
@@ -282,6 +293,45 @@ const Inspector = ({
             />
           )}
         </div>
+
+        {showMusicPaths && (
+          <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
+            <span className="text-xs font-semibold text-spice-text">{pathHeading}</span>
+            {musicPaths.length ? (
+              <ul aria-label={pathHeading} className="flex flex-col gap-2">
+                {musicPaths.map(({ type, nodes }) => (
+                  <li key={type} className="flex flex-col gap-0.5">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-spice-text">
+                      <NodeTypeDot type={type} />
+                      {t(`type.${type}`)}
+                    </span>
+                    <span className="break-words text-xs text-spice-subtext">
+                      {nodes.map((node) => node.label || t(`type.${node.type}`)).join(' → ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-spice-subtext">{t('matches.noPaths')}</p>
+            )}
+          </div>
+        )}
+
+        {socialPath.length > 1 && (
+          <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
+            <span className="text-xs font-semibold text-spice-text">{t('deep.path')}</span>
+            <ol aria-label={t('deep.path')} className="ms-2 border-s-2 border-spice-button ps-2">
+              {socialPath.map((profile) => (
+                <NodeRow
+                  key={profile.uri}
+                  type={profile.type}
+                  label={profile.label}
+                  onSelect={() => onSelect(profile)}
+                />
+              ))}
+            </ol>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
           <span className="text-xs font-semibold text-spice-text">
