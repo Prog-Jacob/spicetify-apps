@@ -47,3 +47,23 @@
     top: 6rem;
   }
 }
+
+/* Themes such as ShadeX make the header over the main view a window-drag region, which swallows
+   clicks before they reach the graph. While Constellation is open the header neither drags nor
+   catches the pointer; its own buttons stay usable, and its backdrop would only cover the map. */
+body.constellation-open .main-topBar-container,
+body.constellation-open .main-topBar-container * {
+  -webkit-app-region: no-drag !important;
+}
+
+body.constellation-open .main-topBar-container {
+  pointer-events: none !important;
+}
+
+body.constellation-open .main-topBar-container :is(button, a, input, [role='button']) {
+  pointer-events: auto;
+}
+
+body.constellation-open .main-topBar-background {
+  visibility: hidden;
+}
