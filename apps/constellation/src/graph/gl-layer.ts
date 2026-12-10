@@ -1,12 +1,15 @@
 import type { RenderNode, RenderLink } from './render-data';
 
-// Per disc: radius, colour bytes, handover, cover cell, birth time, dimmed.
-const DISC_FLOATS = 6;
+// Per disc: radius, colour bytes, handover, cover cell, birth time, dimmed, then for bubble
+// contents the bubble's radius, how far apart its contents sit, and a fixed random number that
+// decides whether this one belongs to the sample shown far out.
+const DISC_FLOATS = 9;
 const DISC_STRIDE = DISC_FLOATS * 4;
 const LINK_STRIDE = 8;
 // Below this a dot keeps its size on screen and thins out instead, so far zooms stay readable.
 export const MIN_DOT_PX = 0.8;
 const MIN_DOT_ALPHA = 0.4;
+const FILL_DOT_ALPHA = 0.85;
 /** Edge length of one cover in the atlas, and how many mip levels each cover carries. */
 export const COVER_PX = 16;
 export const COVER_LEVELS = 4;
@@ -36,6 +39,9 @@ layout(location = 4) in float handover;
 layout(location = 5) in float cell;
 layout(location = 6) in float born;
 layout(location = 7) in float dimmed;
+layout(location = 8) in float bubble;
+layout(location = 9) in float spread;
+layout(location = 10) in float seed;
 uniform vec3 view;
 uniform vec2 size;
 uniform float pixelRatio;
@@ -45,6 +51,9 @@ uniform float now;
 uniform float dimAlpha;
 uniform float riderFrom;
 uniform float riderAlpha;
+// x: 1 while far-out bubbles keep a sample of their contents; y, z: bubble radius on screen where
+// the sample starts and where it is complete; w: spacing of the sampled dots on screen.
+uniform vec4 fill;
 uniform highp sampler2D positions;
 out vec2 offset;
 out float reach;
@@ -58,7 +67,16 @@ void main() {
   float px = radius * view.x * mix(0.35, 1.0, grow);
   float shade = (dimmed > 0.5 ? dimAlpha : 1.0) * grow;
   // Far out the contents of a bubble are below a pixel; they fade as a whole with the zoom.
-  if (float(gl_InstanceID) >= riderFrom) shade *= riderAlpha;
+  // A bubble still large on screen keeps a fixed sample of them, so it does not look empty.
+  float sampled = 0.0;
+  if (float(gl_InstanceID) >= riderFrom) {
+    float large = fill.x * smoothstep(fill.y, fill.z, bubble * view.x);
+    // As many as fit at that spacing: a bubble with few contents shows all of them.
+    float share = min(1.0, pow(spread * view.x / fill.w, 2.0));
+    float kept = share > 0.0 ? clamp((share - seed) / (share * 0.35), 0.0, 1.0) : 0.0;
+    sampled = large * kept * (1.0 - riderAlpha);
+    shade *= max(riderAlpha, large * kept);
+  }
   // A negative handover leaves the node to the 2D layer at any size, a positive one from there.
   if (slot < 0.0 || color.a == 0.0 || shade <= 0.0 || handover < 0.0 || (handover > 0.0 && px >= handover * pixelRatio)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -72,7 +90,9 @@ void main() {
   gl_Position = vec4(at.x / size.x * 2.0 - 1.0, 1.0 - at.y / size.y * 2.0, 0.0, 1.0);
   offset = corner * extent;
   reach = shown;
-  tint = vec4(color.rgb, color.a * shade * max(thin * thin, ${MIN_DOT_ALPHA}));
+  // A sampled dot stands for many: it is drawn brighter than a single faint one.
+  float least = mix(${MIN_DOT_ALPHA}, ${FILL_DOT_ALPHA}, sampled);
+  tint = vec4(color.rgb, color.a * shade * max(thin * thin, least));
   art = cell >= 0.0 && shown >= ${COVER_FROM_PX.toFixed(1)} ? 1.0 : 0.0;
   origin = vec2(mod(cell, atlasSide), floor(cell / atlasSide));
 }`;
@@ -312,6 +332,13 @@ export type DrawOptions = {
   riderFrom: number;
   linkRiderFrom: number;
   riderAlpha: number;
+  /** Whether bubbles keep a sample of their contents while those are faded out. */
+  fill: boolean;
+  /** Bubble radius on screen, in device pixels, where that sample starts and where it is complete. */
+  fillFrom: number;
+  fillTo: number;
+  /** Spacing of the sampled dots on screen, in device pixels. */
+  fillSpacing: number;
 };
 
 /** One instanced set of discs: where they are, and how each one looks. */
@@ -344,6 +371,9 @@ class Discs {
         [this.look, look(5, 1, 12)],
         [this.look, look(6, 1, 16)],
         [this.look, look(7, 1, 20)],
+        [this.look, look(8, 1, 24)],
+        [this.look, look(9, 1, 28)],
+        [this.look, look(10, 1, 32)],
       ],
     );
   }
@@ -377,6 +407,9 @@ class Discs {
     cell: number,
     born = 0,
     dimmed = false,
+    bubble = 0,
+    spread = 0,
+    seed = 0,
   ): void {
     const at = index * DISC_FLOATS;
     this.floats[at] = radius;
@@ -384,6 +417,9 @@ class Discs {
     this.floats[at + 3] = cell;
     this.floats[at + 4] = born;
     this.floats[at + 5] = dimmed ? 1 : 0;
+    this.floats[at + 6] = bubble;
+    this.floats[at + 7] = spread;
+    this.floats[at + 8] = seed;
     const byte = index * DISC_STRIDE + 4;
     this.colors[byte] = color[0];
     this.colors[byte + 1] = color[1];
@@ -553,6 +589,10 @@ export class GlLayer {
   }
 
   /** `handover` is the on-screen radius from which the 2D layer draws the node; `cell` its cover. */
+  /**
+   * `bubble` is the radius of the bubble a node rides in and `spread` how far apart its contents
+   * sit, both 0 for the bubbles themselves.
+   */
   styleNode(
     index: number,
     radius: number,
@@ -561,8 +601,11 @@ export class GlLayer {
     cell: number,
     born: number,
     dimmed: boolean,
+    bubble: number,
+    spread: number,
+    seed: number,
   ): void {
-    this.dots.style(index, radius, color, 1, handover, cell, born, dimmed);
+    this.dots.style(index, radius, color, 1, handover, cell, born, dimmed, bubble, spread, seed);
   }
 
   styleBackdrop(index: number, radius: number, color: Rgba, alpha: number): void {
@@ -703,13 +746,22 @@ export class GlLayer {
     const discs = (set: Discs, rim: number, minDot: number, riders: boolean) => {
       // Without their contents only the bubbles' anchors at the front are drawn at all.
       const count =
-        riders || options.riderAlpha > 0 ? set.count : Math.min(set.count, options.riderFrom);
+        riders || options.riderAlpha > 0 || options.fill
+          ? set.count
+          : Math.min(set.count, options.riderFrom);
       if (!count) return;
       activate(discProgram);
       gl.uniform1f(this.uniform(discProgram, 'now'), options.now);
       gl.uniform1f(this.uniform(discProgram, 'dimAlpha'), riders ? 1 : options.dimAlpha);
       gl.uniform1f(this.uniform(discProgram, 'riderFrom'), riders ? 1e9 : options.riderFrom);
       gl.uniform1f(this.uniform(discProgram, 'riderAlpha'), options.riderAlpha);
+      gl.uniform4f(
+        this.uniform(discProgram, 'fill'),
+        options.fill ? 1 : 0,
+        options.fillFrom,
+        options.fillTo,
+        options.fillSpacing,
+      );
       gl.uniform1f(this.uniform(discProgram, 'atlasSide'), this.atlasSide);
       gl.uniform1i(this.uniform(discProgram, 'atlas'), 0);
       gl.uniform1f(this.uniform(discProgram, 'rim'), rim);

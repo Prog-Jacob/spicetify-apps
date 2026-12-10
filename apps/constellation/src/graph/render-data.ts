@@ -37,6 +37,8 @@ export type RenderNode = GraphNode & {
   slot?: number;
   /** How many nodes ride in this node's bubble. */
   riderCount?: number;
+  /** Fixed per node between 0 and 1: whether it belongs to the sample a far-out bubble shows. */
+  seed?: number;
 };
 
 export type RenderLink = LinkObject<RenderNode> & { type: EdgeType };

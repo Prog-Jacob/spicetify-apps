@@ -83,6 +83,11 @@ const PIN_MOVED = 0.5;
 const RIDER_HIDE_PX = 0.45;
 const RIDER_SHOW_PX = 1.1;
 const TRACK_RADIUS = nodeRadius('track');
+// A bubble this large on screen (CSS pixels) keeps a sample of its faded contents, complete from
+// the upper size on: as many dots as fit at FILL_SPACING_PX apart, so it never looks empty.
+const FILL_FROM_PX = 6;
+const FILL_TO_PX = 18;
+const FILL_SPACING_PX = 3;
 // A grab handle smaller than this on screen cannot be aimed at, so it is not painted for picking.
 const MIN_GRAB_PX = 0.6;
 // When a layout settles, nodes glide to where the final packing put them instead of jumping.
@@ -92,6 +97,14 @@ const GLIDE_FROM_PX = 0.75;
 const COVER_SCAN_FRAMES = 6;
 
 const clock = () => performance.now() / 1000;
+// The same node always lands at the same place in the sample, however the graph is reordered.
+const seedOf = (node: RenderNode): number => {
+  if (node.seed !== undefined) return node.seed;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < node.uri.length; i += 1)
+    hash = Math.imul(hash ^ node.uri.charCodeAt(i), 0x01000193);
+  return (node.seed = (hash >>> 0) / 0x100000000);
+};
 const smoothstep = (from: number, to: number, value: number) => {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return t * t * (3 - 2 * t);
@@ -192,6 +205,8 @@ export class GraphCanvas {
   private painted = new Uint32Array(0);
   private paintStamp = 0;
   private riderAlpha = 1;
+  // The widest bubble, so the GPU layer knows whether any of them can show its contents far out.
+  private largestDisc = 0;
   private ridersPlaced = false;
   private fadeUntil = 0;
   private queuedData: { nodes: RenderNode[]; links: RenderLink[]; fresh: boolean } | null = null;
@@ -734,6 +749,7 @@ export class GraphCanvas {
         specials.push(i);
 
       this.updateCover(i);
+      const hub = i >= coreCount ? node.hub : undefined;
       gl?.styleNode(
         i,
         radii[i],
@@ -742,10 +758,16 @@ export class GraphCanvas {
         cells[i],
         node.born ?? 0,
         (flags[i] & FLAG_DIM) !== 0,
+        hub ? (hub.discRadius ?? 0) : 0,
+        hub ? (hub.discRadius ?? 0) * Math.sqrt(Math.PI / Math.max(1, hub.riderCount ?? 1)) : 0,
+        seedOf(node),
       );
     }
     this.specialIdx = specials;
     this.litHot = this.hotUri;
+    let largest = 0;
+    for (const hub of bubbles) largest = Math.max(largest, hub.discRadius ?? 0);
+    this.largestDisc = largest;
     if (this.riderMax.length < coreCount) this.riderMax = new Float32Array(coreCount + 256);
     for (let c = 0; c < coreCount; c += 1) {
       let largest = 0;
@@ -943,7 +965,10 @@ export class GraphCanvas {
     this.riderAlpha = smoothstep(RIDER_HIDE_PX, RIDER_SHOW_PX, TRACK_RADIUS * a);
     if (!gl) return;
     gl.resize(surface.width, surface.height);
-    const riders = this.riderAlpha > 0;
+    const pixelRatio = surface.width / (surface.clientWidth || surface.width);
+    // Only worth drawing the contents for while some bubble is large enough to show a sample.
+    const fill = this.riderAlpha < 1 && this.largestDisc * a > FILL_FROM_PX * pixelRatio;
+    const riders = this.riderAlpha > 0 || fill;
     if (this.placesStale || (riders && !this.ridersPlaced)) {
       // Far out only the bubbles move on screen; their contents are written once they show.
       const limit = riders ? Infinity : this.coreCount;
@@ -954,7 +979,6 @@ export class GraphCanvas {
       this.placesStale = false;
       this.glidePlaces = null;
     }
-    const pixelRatio = surface.width / (surface.clientWidth || surface.width);
     const crowd = this.links.length / LINK_FADE_FROM;
     gl.draw({
       now: clock(),
@@ -962,6 +986,10 @@ export class GraphCanvas {
       riderFrom: this.coreCount,
       linkRiderFrom: this.coreLinkCount,
       riderAlpha: this.riderAlpha,
+      fill,
+      fillFrom: FILL_FROM_PX * pixelRatio,
+      fillTo: FILL_TO_PX * pixelRatio,
+      fillSpacing: FILL_SPACING_PX * pixelRatio,
       scale: a,
       x: e,
       y: f,
