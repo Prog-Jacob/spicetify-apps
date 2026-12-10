@@ -9,7 +9,7 @@ import type { TimeBounds } from '../graph/node-query';
 import React, { memo, useMemo, useContext } from 'react';
 import { expandableNodes } from '../hooks/use-expand-all';
 import { ToggleChip, ActionButton } from '@ui/components';
-import { MATCH_TYPES, type FriendMatch } from '../graph/friend-matches';
+import type { FriendMatch } from '../graph/friend-matches';
 import type { NodeType, GraphNode } from '../types/graph';
 import type { Lenses, LensKey } from '../hooks/use-graph-controls';
 
@@ -21,7 +21,7 @@ type Props = {
   followingScan?: FollowScan;
   hiddenPinGroups: readonly PinGroup[];
   onTogglePinGroup: (group: PinGroup) => void;
-  friendMatches: FriendMatch[];
+  friendMatches: MatchRow[];
   onSelectFriend: (node: GraphNode) => void;
   timeBounds: TimeBounds | null;
   since: number;
@@ -37,6 +37,19 @@ type Props = {
   onDeepWeb: () => void;
   onReleasePins: () => void;
   onReload: () => void;
+};
+
+/** A ranked profile with what it shares, and the first contact on the way for one found further out. */
+export type MatchRow = FriendMatch & { items: GraphNode[]; via?: GraphNode };
+
+const PREVIEW_ITEMS = 3;
+
+// The strongest shared items by name, so a row says what is in common rather than how much.
+const commonPreview = (items: readonly GraphNode[]): string => {
+  const named = items.filter(({ label }) => label).slice(0, PREVIEW_ITEMS);
+  const names = named.map(({ label }) => label).join(' · ');
+  const rest = items.length - named.length;
+  return rest > 0 ? `${names} ${t('matches.moreItems', { count: rest })}` : names;
 };
 
 const LENS_LABELS = {
@@ -171,19 +184,29 @@ const ViewTab = ({
           </p>
           {friendMatches.length > 0 && (
             <ol aria-label={t('matches.title')} className="flex flex-col gap-1">
-              {friendMatches.map(({ profile, counts }) => (
+              {friendMatches.map(({ profile, items, via }) => (
                 <li key={profile.uri}>
                   <button
                     type="button"
                     className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start hover:bg-spice-text/[0.06] ${FOCUS_RING_INSET}`}
                     onClick={() => onSelectFriend(profile)}
                   >
-                    <span className="text-sm font-semibold text-spice-text">{profile.label}</span>
-                    <span className="text-xs text-spice-subtext">
-                      {MATCH_TYPES.filter((type) => counts[type] > 0)
-                        .map((type) => t(`count.${type}`, { count: counts[type] }))
-                        .join(' · ')}
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate text-sm font-semibold text-spice-text">
+                        {profile.label}
+                      </span>
+                      <span className="ms-auto shrink-0 text-[11px] tabular-nums text-spice-subtext">
+                        {t('matches.inCommon', { count: items.length })}
+                      </span>
                     </span>
+                    <span className="truncate text-xs text-spice-subtext">
+                      {commonPreview(items)}
+                    </span>
+                    {via && (
+                      <span className="truncate text-[11px] text-spice-subtext/80">
+                        {t('matches.via', { name: via.label })}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}

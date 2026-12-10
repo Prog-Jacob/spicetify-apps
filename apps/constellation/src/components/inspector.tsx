@@ -6,12 +6,13 @@ import NodeTypeDot from './node-type-dot';
 import { monogram } from '../graph/node-style';
 import type { SharedMusicPath } from '../graph/shared-music-paths';
 import { RemoveMenu } from './remove-type-menu';
+import CommonMusicSection, { type CommonMusic } from './common-music';
 import { cn, openUriInClient } from '@shared/lib';
 import { FOCUS_RING, PANEL_SURFACE } from '@ui/styles';
 import type { GraphView } from '../hooks/use-graph-view';
 import type { NodeType, GraphNode } from '../types/graph';
 import { useGraphPalette } from '../hooks/use-graph-palette';
-import React, { memo, useMemo, useRef, useEffect, useState } from 'react';
+import React, { memo, useMemo, useRef, useState, useEffect } from 'react';
 import {
   Artwork,
   IconButton,
@@ -39,6 +40,8 @@ type Props = {
   socialPath: readonly GraphNode[];
   musicPaths: readonly SharedMusicPath[];
   showMusicPaths: boolean;
+  /** For a profile being compared: what it has in common, shown in place of all its links. */
+  common?: CommonMusic;
   expandable: boolean;
   expanding: boolean;
   focused: boolean;
@@ -139,6 +142,7 @@ const Inspector = ({
   socialPath,
   musicPaths,
   showMusicPaths,
+  common,
   expandable,
   expanding,
   focused,
@@ -162,6 +166,10 @@ const Inspector = ({
     return [...counts].sort((a, b) => b[1] - a[1]);
   }, [neighbors]);
   const playable = PLAYABLE.has(node.type);
+  // Remembered per node, so the full list closes again when another profile is opened.
+  const [allShownFor, setAllShownFor] = useState<string | null>(null);
+  const allShown = allShownFor === node.uri;
+  const listsAll = !common || allShown;
   const panelRef = useRef<HTMLElement>(null);
   const openedFrom = useRef<Element | null>(null);
 
@@ -333,23 +341,42 @@ const Inspector = ({
           </div>
         )}
 
-        <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
-          <span className="text-xs font-semibold text-spice-text">
-            {t('inspector.connections', { count: neighbors.length })}
-          </span>
-          {breakdown.length > 0 && (
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
-              {breakdown.map(([type, count]) => (
-                <span key={type} className="flex items-center gap-1.5 text-xs text-spice-subtext">
-                  <NodeTypeDot type={type} className="h-2 w-2" />
-                  {t(`count.${type}`, { count })}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        {common && <CommonMusicSection {...common} view={view} onSelect={onSelect} />}
 
-        <NeighborList neighbors={neighbors} onSelect={onSelect} />
+        {common && neighbors.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={allShown}
+            onClick={() => setAllShownFor(allShown ? null : node.uri)}
+            className={cn(
+              'flex items-center gap-1.5 self-start rounded-md border-0 bg-transparent px-1 py-0.5 text-xs font-medium text-spice-subtext transition-colors hover:text-spice-text',
+              FOCUS_RING,
+            )}
+          >
+            <SpicetifyIcon icon={allShown ? 'chevron-left' : 'chevron-right'} size={11} />
+            {allShown ? t('common.hideAll') : t('common.showAll', { count: neighbors.length })}
+          </button>
+        )}
+
+        {listsAll && (
+          <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
+            <span className="text-xs font-semibold text-spice-text">
+              {t('inspector.connections', { count: neighbors.length })}
+            </span>
+            {breakdown.length > 0 && (
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {breakdown.map(([type, count]) => (
+                  <span key={type} className="flex items-center gap-1.5 text-xs text-spice-subtext">
+                    <NodeTypeDot type={type} className="h-2 w-2" />
+                    {t(`count.${type}`, { count })}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {listsAll && <NeighborList neighbors={neighbors} onSelect={onSelect} />}
       </div>
     </aside>
   );

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MusicGraph } from './music-graph';
-import { friendMatches } from './friend-matches';
+import { friendMatches, musicProfiles, sharedItems } from './friend-matches';
 import { directFriends } from './social-path';
 import { fromSnapshot, toSnapshot } from './graph-snapshot';
 import { ingestPlaylistTracks } from '../services/ingest';
@@ -85,4 +85,54 @@ test('uses saved credits for different playlist tracks without creating extra gr
   assert.equal(restored.size, 6);
   const [match] = friendMatches(restored, 'me', live(restored));
   assert.deepEqual(match.counts, { track: 0, artist: 1, album: 1, playlist: 0 });
+});
+
+test('ranks every profile with music, also those found further out than direct contacts', () => {
+  const graph = new MusicGraph();
+  add(graph, 'user', 'me', 'friend', 'far', 'silent');
+  add(graph, 'playlist', 'mine', 'theirs');
+  add(graph, 'track', 'song');
+  graph.addEdge('me', 'friend', 'follows');
+  graph.addEdge('friend', 'far', 'follows');
+  graph.addEdge('friend', 'silent', 'follows');
+  graph.addEdge('me', 'mine', 'owns');
+  graph.addEdge('far', 'theirs', 'owns');
+  graph.addEdge('mine', 'song', 'contains');
+  graph.addEdge('theirs', 'song', 'contains');
+
+  const profiles = musicProfiles(graph, 'me', live(graph));
+  assert.deepEqual(profiles, ['far'], 'only profiles with music of their own, never you');
+  const [match] = friendMatches(graph, 'me', live(graph), profiles);
+  assert.equal(match.profile.uri, 'far');
+  assert.deepEqual(match.shared, ['song']);
+  assert.deepEqual(friendMatches(graph, 'me', live(graph)), [], 'direct contacts by default');
+});
+
+test('lists shared items strongest kind first, naming credits that have no node', () => {
+  const graph = new MusicGraph();
+  add(graph, 'user', 'me', 'friend');
+  add(graph, 'playlist', 'mine', 'theirs');
+  graph.addEdge('me', 'friend', 'follows');
+  graph.addEdge('me', 'mine', 'owns');
+  graph.addEdge('friend', 'theirs', 'owns');
+  const artist = { name: 'Artist', uri: 'spotify:artist:one' };
+  const album = { name: 'Album', uri: 'spotify:album:one' };
+  ingestPlaylistTracks(graph, 'mine', [
+    { uri: 'spotify:track:one', name: 'One', artists: [artist], album },
+  ]);
+  ingestPlaylistTracks(graph, 'theirs', [
+    { uri: 'spotify:track:one', name: 'One', artists: [artist], album },
+  ]);
+  graph.addEdge('friend', 'mine', 'owns');
+
+  const [match] = friendMatches(graph, 'me', live(graph));
+  assert.deepEqual(
+    sharedItems(graph, match).map(({ type, label }) => [type, label]),
+    [
+      ['playlist', 'mine'],
+      ['artist', 'Artist'],
+      ['album', 'Album'],
+      ['track', 'One'],
+    ],
+  );
 });

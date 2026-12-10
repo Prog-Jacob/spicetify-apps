@@ -12,8 +12,9 @@ import GraphGuide from './components/graph-guide';
 import PhysicsTab from './components/physics-tab';
 import { neighborTypes } from './graph/node-query';
 import { canExpand } from './services/expand-node';
-import { friendMatches } from './graph/friend-matches';
+import { bridgeRoute, songBridges } from './graph/song-bridges';
 import { relatedTrackPaths, sharedMusicPaths } from './graph/shared-music-paths';
+import { friendMatches, musicProfiles, sharedItems } from './graph/friend-matches';
 import { profilePinGroups, type PinGroup } from './graph/profile-pins';
 import { socialPath, socialTree } from './graph/social-path';
 import { FOLLOWING_RETRY_MS } from './services/deep-web';
@@ -34,7 +35,9 @@ import GraphExportToolbar from './components/graph-export-toolbar';
 import GraphView, { type GraphViewHandle } from './components/graph-view';
 
 const ARTWORK_SAVE_MS = 5000;
-const MAX_FRIEND_MATCHES = 8;
+const MAX_FRIEND_MATCHES = 10;
+// Routes drawn for the playlists that share the most songs; more would only tangle the map.
+const MAX_BRIDGE_ROUTES = 6;
 // What sits on top of the canvas: the dock on the left, toolbars along the top and the bottom.
 const GUIDE_INSETS = { left: 312, top: 56, right: 12, bottom: 64 };
 
@@ -86,16 +89,36 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
     () => profilePath.flatMap((uri) => view.graph.node(uri) ?? []),
     [profilePath, view],
   );
+  // Everyone in the graph is compared, not only direct contacts: that is where the deeper
+  // relationships show, through playlists of people found further out.
   const rankedFriends = useMemo(
-    () => (lensFlags.strongFriends ? friendMatches(view.graph, rootUri, lenses.liveSet) : []),
+    () =>
+      lensFlags.strongFriends
+        ? friendMatches(
+            view.graph,
+            rootUri,
+            lenses.liveSet,
+            musicProfiles(view.graph, rootUri, lenses.liveSet),
+          )
+        : [],
     [lensFlags.strongFriends, view, rootUri, lenses.liveSet],
+  );
+  const followTree = useMemo(
+    () => (lensFlags.strongFriends ? socialTree(view.graph, rootUri, lenses.visibleUris) : null),
+    [lensFlags.strongFriends, view, rootUri, lenses.visibleUris],
   );
   const visibleMatches = useMemo(
     () =>
       rankedFriends
         .filter(({ profile }) => lenses.visibleUris.has(profile.uri))
-        .slice(0, MAX_FRIEND_MATCHES),
-    [rankedFriends, lenses.visibleUris],
+        .slice(0, MAX_FRIEND_MATCHES)
+        .map((match) => {
+          const path = followTree ? socialPath(followTree, match.profile.uri) : [];
+          // Two steps is a direct contact; further out, the first contact on the way is named.
+          const via = path.length > 2 ? view.graph.node(path[1]) : undefined;
+          return { ...match, items: sharedItems(view.graph, match), via };
+        }),
+    [rankedFriends, lenses.visibleUris, followTree, view],
   );
   const markedPair =
     selection.anchors.length === 2 &&
@@ -113,7 +136,20 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
         : undefined;
     return ranked ?? friendMatches(view.graph, compareFrom, lenses.liveSet, [compareTo])[0];
   }, [compareFrom, compareTo, rootUri, rankedFriends, view, lenses.liveSet]);
-  const musicPaths = useMemo(
+  const bridges = useMemo(
+    () =>
+      selectedMatch
+        ? songBridges(
+            view.graph,
+            compareFrom,
+            selectedMatch.profile.uri,
+            selectedMatch.shared,
+            lenses.liveSet,
+          )
+        : [],
+    [selectedMatch, view, compareFrom, lenses.liveSet],
+  );
+  const typePaths = useMemo(
     () =>
       selectedMatch
         ? sharedMusicPaths(
@@ -129,15 +165,37 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
           : [],
     [selectedMatch, selected, view, compareFrom, lenses.visibleUris, controls.visibleTypes],
   );
-  const musicPathUris = useMemo(
-    // A credit without a map node bridges its two visible tracks. The inspector retains its name.
-    () =>
-      musicPaths.map(({ type, nodes }) => ({
-        type,
-        uris: nodes.filter((node) => lenses.visibleUris.has(node.uri)).map((node) => node.uri),
-      })),
-    [musicPaths, lenses.visibleUris],
+  // The song bridges take the place of the single example route through one song.
+  const musicPaths = useMemo(
+    () => (bridges.length ? typePaths.filter(({ type }) => type !== NODE_TYPE.TRACK) : typePaths),
+    [bridges, typePaths],
   );
+  const musicPathUris = useMemo(() => {
+    // A credit without a map node bridges its two visible tracks. The inspector retains its name.
+    const paths = musicPaths.map(({ type, nodes }) => ({
+      type,
+      uris: nodes.filter((node) => lenses.visibleUris.has(node.uri)).map((node) => node.uri),
+    }));
+    if (!selectedMatch) return paths;
+    for (const bridge of bridges.slice(0, MAX_BRIDGE_ROUTES)) {
+      const route = bridgeRoute(compareFrom, selectedMatch.profile.uri, bridge);
+      paths.push({
+        type: NODE_TYPE.TRACK,
+        uris: route.filter((uri) => lenses.visibleUris.has(uri)),
+      });
+    }
+    return paths;
+  }, [musicPaths, bridges, selectedMatch, compareFrom, lenses.visibleUris]);
+  const common = useMemo(() => {
+    if (!compareTo || selected?.uri !== compareTo) return undefined;
+    const other = compareFrom === rootUri ? undefined : view.graph.node(compareFrom);
+    return {
+      withLabel: other ? t('common.title', { name: other.label }) : t('common.titleYou'),
+      counts: selectedMatch?.counts,
+      items: selectedMatch ? sharedItems(view.graph, selectedMatch) : [],
+      bridges,
+    };
+  }, [compareTo, compareFrom, rootUri, selected?.uri, selectedMatch, bridges, view]);
   const friendHighlight = useMemo(
     () => ({
       profiles: new Set(visibleMatches.map(({ profile }) => profile.uri)),
@@ -482,7 +540,8 @@ const GraphWorkspace = ({ explorer, library }: Props) => {
           image={images.get(selected.uri)}
           socialPath={profileBranch}
           musicPaths={musicPaths}
-          showMusicPaths={Boolean(selectedMatch) || musicPaths.length > 0}
+          showMusicPaths={musicPaths.length > 0 || (Boolean(selectedMatch) && !bridges.length)}
+          common={common}
           expandable={canExpand(selected) && !expanded.has(selected.uri)}
           expanding={expandingUri === selected.uri}
           focused={focusUri === selected.uri}
