@@ -16,6 +16,8 @@ import { expandSweep } from '../services/expand-sweep';
 
 const PROGRESS_INTERVAL_MS = 125;
 const GRAPH_INTERVAL_MS = 1500;
+const GRAPH_INTERVAL_MAX_MS = 4000;
+const NODES_PER_MS = 50;
 
 export type SweepProgress =
   | { kind: 'expand'; done: number; total: number }
@@ -63,8 +65,13 @@ export const useExpandAll = (
           lastProgress = now;
           setProgress(progress);
         }
-        // A graph rebuild also runs the layout and queues a cache snapshot.
-        if (dirty && now - lastCommit >= GRAPH_INTERVAL_MS) {
+        // A graph rebuild also runs the layout and queues a cache snapshot. It costs more the
+        // larger the library, so a large one is rebuilt less often while the sweep runs.
+        const interval = Math.min(
+          GRAPH_INTERVAL_MAX_MS,
+          Math.max(GRAPH_INTERVAL_MS, library.graph.size / NODES_PER_MS),
+        );
+        if (dirty && now - lastCommit >= interval) {
           lastCommit = now;
           dirty = false;
           commit(library);

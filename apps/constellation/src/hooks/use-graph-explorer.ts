@@ -9,7 +9,12 @@ import { useExplorerSession } from './use-explorer-session';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useAbortController, useLatestRef } from '@shared/hooks';
 import { expandNode, canExpand, reexpand } from '../services/expand-node';
-import { loadCachedLibrary, saveCachedLibrary, flushCachedLibrary } from '../services/graph-cache';
+import {
+  loadCachedLibrary,
+  saveCachedLibrary,
+  flushCachedLibrary,
+  flushCachedLibraryNow,
+} from '../services/graph-cache';
 import { buildLibraryGraph, type CrawlPhase, type LibraryGraph } from '../services/library-crawler';
 
 /**
@@ -110,9 +115,9 @@ export const useGraphExplorer = () => {
   }, [aborter, readSession, show, reloadToken]);
 
   useEffect(() => {
-    window.addEventListener('beforeunload', flushCachedLibrary);
+    window.addEventListener('beforeunload', flushCachedLibraryNow);
     return () => {
-      window.removeEventListener('beforeunload', flushCachedLibrary);
+      window.removeEventListener('beforeunload', flushCachedLibraryNow);
       flushCachedLibrary();
     };
   }, []);
