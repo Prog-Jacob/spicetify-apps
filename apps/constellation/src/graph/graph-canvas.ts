@@ -9,7 +9,7 @@ import { profilePinColor, showsProfileRim } from './profile-pins';
 import { directFriends } from './social-path';
 import type { GraphNode, NodeType } from '../types/graph';
 import { canExpand } from '../services/expand-node';
-import { COVER_FROM_PX, GlLayer, parseColor } from './gl-layer';
+import { BIRTH_MS, COVER_FROM_PX, GlLayer, parseColor, type Rgba } from './gl-layer';
 import { CoverAtlas } from './covers';
 import { coverUrl } from '../services/artwork-image';
 import { Guides, type GuideOptions } from './guides';
@@ -17,7 +17,7 @@ import { BUBBLE_BACKDROP_PAD } from './cluster-layout';
 import type { ArtworkRequest } from '../services/artwork-finder';
 import type { RenderNode, RenderLink } from './render-data';
 import type { PinnedPositions } from '../services/session-store';
-import { ClusterForces, REFINE_HEAT, type PhysicsParams } from './force-config';
+import { REFINE_HEAT, ClusterForces, type PendingPlan, type PhysicsParams } from './force-config';
 import {
   paintNode,
   paintLabel,
@@ -29,9 +29,9 @@ import {
 import {
   isDragSlop,
   NODE_REL_SIZE,
+  nodeRadius,
   effectiveRadius,
   LABEL_MIN_SCREEN_RADIUS,
-  AVATAR_MIN_SCREEN_RADIUS,
 } from './node-style';
 
 const DOUBLE_CLICK_MS = 350;
@@ -64,6 +64,11 @@ const BACKDROP_ALPHA = 0.13;
 const BACKDROP_RIM = 2.2;
 // A cover is fetched once its node is this large on screen, and redrawn sharp from this size.
 const CLOSE_UP_PX = 12;
+// An avatar placeholder (colour and initial) is only legible from this radius on screen; below
+// it the GPU draws the node as a plain disc, which costs nothing per frame.
+const PLACEHOLDER_FROM_PX = 14;
+// Below this radius on screen the 2D layer has nothing to add to a node that is not special.
+const DETAIL_FROM_PX = Math.min(CLOSE_UP_PX, LABEL_MIN_SCREEN_RADIUS, PLACEHOLDER_FROM_PX);
 const COVER_ASKS_PER_FRAME = 256;
 const ARTWORK_WANTS_PER_FRAME = 32;
 
@@ -72,6 +77,25 @@ const HOVER_REST_MS = 140;
 const HOVER_LEAVE_MS = 90;
 const FOCUS_FADE_MS = 160;
 const PIN_MOVED = 0.5;
+
+// Level of detail: below this size on screen (device pixels) a track is not drawn at all, and
+// from the upper size on it is fully there. In between, the contents of every bubble fade.
+const RIDER_HIDE_PX = 0.45;
+const RIDER_SHOW_PX = 1.1;
+const TRACK_RADIUS = nodeRadius('track');
+// A grab handle smaller than this on screen cannot be aimed at, so it is not painted for picking.
+const MIN_GRAB_PX = 0.6;
+// When a layout settles, nodes glide to where the final packing put them instead of jumping.
+const GLIDE_MS = 420;
+const GLIDE_FROM_PX = 0.75;
+// Cover requests and keep-alives run on every this many painted frames.
+const COVER_SCAN_FRAMES = 6;
+
+const clock = () => performance.now() / 1000;
+const smoothstep = (from: number, to: number, value: number) => {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
 
 const FLAG_DIM = 1;
 const FLAG_ACTIVE = 2;
@@ -153,23 +177,66 @@ export class GraphCanvas {
   private gl: GlLayer | null = null;
   private atlas: CoverAtlas | null = null;
 
+  // Bubbles first, then the contents of each bubble in one run: `riderStart[c]` to
+  // `riderStart[c + 1]` are what rides with `nodes[c]`. Links between bubbles come first as well.
   private nodes: RenderNode[] = [];
   private links: RenderLink[] = [];
   private bubbles: RenderNode[] = [];
+  private coreCount = 0;
+  private coreLinkCount = 0;
+  private riderStart = new Int32Array(1);
+  // Contents decorated at any zoom: selected, hovered, marked, pinned or being expanded.
+  private specialIdx: number[] = [];
+  // Largest radius among each bubble's contents, so a bubble of dots can be skipped whole.
+  private riderMax = new Float32Array(0);
+  private painted = new Uint32Array(0);
+  private paintStamp = 0;
+  private riderAlpha = 1;
+  private ridersPlaced = false;
+  private fadeUntil = 0;
+  private queuedData: { nodes: RenderNode[]; links: RenderLink[]; fresh: boolean } | null = null;
+  private applying = false;
+  private fitQueued: ReadonlySet<string> | null = null;
+  private centerQueued: string | null = null;
+  // Only what the packing moved glides: `index` into `nodes`, two coordinates each in from and to.
+  private glide: {
+    nodes: RenderNode[];
+    index: Int32Array;
+    from: Float64Array;
+    to: Float64Array;
+    start: number;
+    ms: number;
+  } | null = null;
+  private frame = {
+    scale: 1,
+    view: { left: 0, top: 0, right: 0, bottom: 0 } as Bounds,
+    reach: 0,
+    pixelRatio: 1,
+    asks: 0,
+    coverPass: true,
+  };
   // Per node, rebuilt by restyle so the per-frame loop only reads numbers.
   private flags = new Uint8Array(0);
   private radii = new Float32Array(0);
   private handover = new Float32Array(0);
   private cells = new Int32Array(0);
-  private artSource: (string | undefined)[] = [];
-  private art: string[] = [];
+  // Which nodes show which cover, so a cover that arrives updates only those.
+  private artIndex: Map<string, number[]> | null = null;
   private artworkStale = false;
+  private readonly artworkFound: string[] = [];
   private readonly missingArtwork: string[] = [];
   private artworkOffset = 0;
   private readonly labels: number[] = [];
   private readonly labelCells = new Set<number>();
   private looksStale = true;
+  // Lighter than a full restyle: the focus moved, or only the hovered node changed.
+  private focusStale = false;
+  private readonly hoverStale: (string | null)[] = [];
+  private litHot: string | null = null;
+  private branch: ReadonlySet<string> = new Set();
   private placesStale = true;
+  // Set while a glide is all that moved, so the GPU layer only reads those nodes again.
+  private glidePlaces: Int32Array | null = null;
   private mainPass = false;
   private hitBounds: Bounds | null = null;
   private applied: { physics: PhysicsParams; sizeByDegree: boolean } | null = null;
@@ -181,7 +248,6 @@ export class GraphCanvas {
   private focusSet: Set<string> | null = null;
   private focusLive = false;
   private dimMix = 0;
-  private dimNow = 1;
   private fadeAt = 0;
   private hoverTimer: ReturnType<typeof setTimeout> | undefined;
   private guides: Guides | null = null;
@@ -221,7 +287,8 @@ export class GraphCanvas {
 
     this.fg = new ForceGraph<RenderNode, RenderLink>(el)
       .nodeRelSize(NODE_REL_SIZE)
-      .nodeVal((node) => (this.radiusOf(node) / NODE_REL_SIZE) ** 2)
+      // force-graph only holds the bubbles; their whole disc is what fitting the view must include.
+      .nodeVal((node) => ((node.discRadius || this.radiusOf(node)) / NODE_REL_SIZE) ** 2)
       // Nodes are painted in onRenderFramePost; force-graph only draws them for picking.
       .nodeVisibility(() => !this.mainPass)
       .nodePointerAreaPaint((node, color, ctx, scale) => this.paintHitArea(node, color, ctx, scale))
@@ -244,6 +311,7 @@ export class GraphCanvas {
       })
       .onNodeDrag((node) => {
         if (this.heatAfterDrag !== null) return;
+        this.endGlide();
         // What is dragged pushes its neighbours aside as it goes, and nothing else: the rest
         // of the graph is held in place instead of starting to relax all over.
         this.heatAfterDrag = this.settling ? this.heat : 0;
@@ -276,15 +344,18 @@ export class GraphCanvas {
       })
       .onEngineTick(() => {
         this.pickDirty = true;
-        this.placesStale = true;
+        this.touchPlaces();
       })
       .onEngineStop(() => {
         if (this.heatAfterDrag !== null) return;
+        const from = this.capturePositions();
         this.forces.finish(() => {
           this.settling = false;
+          this.startGlide(from);
           this.pickDirty = true;
-          this.placesStale = true;
-          this.redraw();
+          // Packing only moved things: new positions, the styles stay as they are.
+          this.touchPlaces();
+          this.nudge();
           this.keepMovedPins();
           if (this.fitted) return;
           this.fitted = true;
@@ -360,9 +431,25 @@ export class GraphCanvas {
     };
   }
 
+  // Bubble by bubble, like painting: only the contents of a bubble under the pointer are tested.
   private nodeAt(point: { x: number; y: number }): RenderNode | null {
     const { x, y } = this.fg.screen2GraphCoords(point.x, point.y);
-    return pickDot(this.nodes, this.radii, x, y, this.fg.zoom());
+    const zoom = this.fg.zoom();
+    const { nodes, radii, riderStart, coreCount } = this;
+    if (this.riderAlpha > 0) {
+      const pad = 2 / zoom;
+      for (let c = coreCount - 1; c >= 0; c -= 1) {
+        const hub = nodes[c];
+        const disc = hub.discRadius;
+        if (!disc || hub.x === undefined || hub.y === undefined) continue;
+        const dx = x - hub.x;
+        const dy = y - hub.y;
+        if (dx * dx + dy * dy > (disc + pad) ** 2) continue;
+        const hit = pickDot(nodes, radii, x, y, zoom, riderStart[c + 1], riderStart[c]);
+        if (hit) return hit;
+      }
+    }
+    return pickDot(nodes, radii, x, y, zoom, coreCount);
   }
 
   private trackPointer = (event: PointerEvent): void => {
@@ -379,9 +466,10 @@ export class GraphCanvas {
 
   private setHover(uri: string | null): void {
     if (this.hoverUri === uri) return;
+    this.hoverStale.push(this.hoverUri, uri);
     this.hoverUri = uri;
     this.surface.style.cursor = this.pointer && uri ? 'pointer' : '';
-    this.redraw();
+    this.nudge();
     if (!this.selectedUri) this.settleFocus(uri ? HOVER_REST_MS : HOVER_LEAVE_MS);
   }
 
@@ -414,7 +502,116 @@ export class GraphCanvas {
     this.atlas = null;
     this.gl.destroy();
     this.gl = null;
+    // force-graph draws the links itself from now on.
+    this.fg.graphData({ nodes: this.forces.core, links: this.links });
     this.applyBackground();
+  }
+
+  private capturePositions(): Float64Array {
+    const { nodes } = this;
+    const at = new Float64Array(nodes.length * 2);
+    for (let i = 0; i < nodes.length; i++) {
+      at[i * 2] = nodes[i].x ?? NaN;
+      at[i * 2 + 1] = nodes[i].y ?? NaN;
+    }
+    return at;
+  }
+
+  // The final packing moved things in one go; they are put back and eased to their new place.
+  private startGlide(from: Float64Array): void {
+    const ms = this.duration(GLIDE_MS);
+    const { nodes } = this;
+    if (!ms || from.length !== nodes.length * 2) return;
+    // Contents nobody can see go straight to their place: hidden at this zoom, or in a bubble
+    // well outside the view. Bubbles themselves always glide; there are few of them.
+    const { view } = this.frame;
+    const marginX = view.right - view.left;
+    const marginY = view.bottom - view.top;
+    const ridersShown = this.riderAlpha > 0;
+    const seen = new Uint8Array(this.coreCount);
+    const inView = (hub: RenderNode): boolean => {
+      const c = hub.slot!;
+      if (!seen[c]) {
+        const x = hub.x ?? 0;
+        const y = hub.y ?? 0;
+        const extent = hub.discRadius || this.radiusOf(hub);
+        const near =
+          x + extent > view.left - marginX &&
+          x - extent < view.right + marginX &&
+          y + extent > view.top - marginY &&
+          y - extent < view.bottom + marginY;
+        seen[c] = near ? 1 : 2;
+      }
+      return seen[c] === 1;
+    };
+    // A step too short to see on screen is taken at once.
+    const least = Math.max(0.5, GLIDE_FROM_PX / this.frame.scale);
+    const moved: number[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const was = from[i * 2];
+      if (Number.isNaN(was)) continue;
+      const dx = Math.abs(was - (nodes[i].x ?? was));
+      const dy = Math.abs(from[i * 2 + 1] - (nodes[i].y ?? from[i * 2 + 1]));
+      if (dx <= least && dy <= least) continue;
+      const hub = i < this.coreCount ? undefined : nodes[i].hub;
+      if (hub && (!ridersShown || !inView(hub))) continue;
+      moved.push(i);
+    }
+    if (!moved.length) return;
+    const index = Int32Array.from(moved);
+    const start = new Float64Array(index.length * 2);
+    const end = new Float64Array(index.length * 2);
+    index.forEach((i, k) => {
+      start[k * 2] = from[i * 2];
+      start[k * 2 + 1] = from[i * 2 + 1];
+      end[k * 2] = nodes[i].x!;
+      end[k * 2 + 1] = nodes[i].y!;
+    });
+    this.glide = { nodes, index, from: start, to: end, start: performance.now(), ms };
+    this.stepGlide();
+  }
+
+  private stepGlide(): void {
+    const glide = this.glide;
+    if (!glide) return;
+    // The graph was rearranged since: whatever was gliding goes straight to where it was headed.
+    if (glide.nodes !== this.nodes) return this.endGlide();
+    const t = Math.min(1, (performance.now() - glide.start) / glide.ms);
+    const ease = 1 - (1 - t) ** 3;
+    const { index, from, to, nodes } = glide;
+    for (let k = 0; k < index.length; k++) {
+      const node = nodes[index[k]];
+      node.x = from[k * 2] + (to[k * 2] - from[k * 2]) * ease;
+      node.y = from[k * 2 + 1] + (to[k * 2 + 1] - from[k * 2 + 1]) * ease;
+    }
+    if (!this.placesStale) this.glidePlaces = index;
+    this.placesStale = true;
+    this.pickDirty = true;
+    if (t < 1) this.nudge();
+    else this.glide = null;
+  }
+
+  private endGlide(): void {
+    const glide = this.glide;
+    if (!glide) return;
+    this.glide = null;
+    const { index, to, nodes } = glide;
+    for (let k = 0; k < index.length; k++) {
+      nodes[index[k]].x = to[k * 2];
+      nodes[index[k]].y = to[k * 2 + 1];
+    }
+    this.touchPlaces();
+  }
+
+  private touchPlaces(): void {
+    this.placesStale = true;
+    this.glidePlaces = null;
+  }
+
+  private dimAlpha(): number {
+    const depth =
+      this.focusUri && this.focusUri === this.selectedUri ? DIM_ALPHA.held : DIM_ALPHA.hover;
+    return 1 - (1 - depth) * this.dimMix;
   }
 
   // A frame without restyling: enough for a cover that has just arrived.
@@ -447,7 +644,8 @@ export class GraphCanvas {
       this.focusSet = neighborhoodUris(this.live.graph, uri);
       this.focusLive = true;
     }
-    this.redraw();
+    this.focusStale = true;
+    this.nudge();
   }
 
   // One step of the fade between the plain picture and the dimmed one.
@@ -460,12 +658,13 @@ export class GraphCanvas {
     this.dimMix = this.live.reducedMotion
       ? target
       : Math.min(1, Math.max(0, this.dimMix + (target ? step : -step)));
-    this.looksStale = true;
+    // The fade itself is a uniform; the styles are only rewritten once it is over.
     if (this.dimMix !== target) return this.nudge();
     this.fadeAt = 0;
     if (target) return;
     this.focusUri = null;
     this.focusSet = null;
+    this.focusStale = true;
   }
 
   // Two pins that overlapped were moved apart; their new places are what should be kept.
@@ -486,6 +685,24 @@ export class GraphCanvas {
     return tint ?? live.nodeColor(node);
   }
 
+  private flagsOf(node: RenderNode): number {
+    const { live, focusUri, focusSet } = this;
+    const active = node.uri === this.hotUri;
+    const hovered = !active && node.uri === this.hoverUri;
+    const dimmed =
+      focusUri !== null &&
+      !hovered &&
+      !this.branch.has(node.uri) &&
+      !live.friendHighlight?.music.has(node.uri) &&
+      !focusSet!.has(node.uri);
+    return (
+      (dimmed ? FLAG_DIM : 0) |
+      (active ? FLAG_ACTIVE : 0) |
+      (hovered ? FLAG_HOVER : 0) |
+      (live.marked.has(node.uri) ? FLAG_MARKED : 0)
+    );
+  }
+
   private restyle(): void {
     const { nodes, links, bubbles, gl, live } = this;
     if (this.flags.length < nodes.length) {
@@ -495,42 +712,46 @@ export class GraphCanvas {
       this.handover = new Float32Array(room);
       this.cells = new Int32Array(room);
     }
-    const { flags, radii, handover, cells, focusUri, focusSet } = this;
-    // A held selection dims harder than a passing hover; either way it fades in and out.
-    const depth = focusUri && focusUri === this.selectedUri ? DIM_ALPHA.held : DIM_ALPHA.hover;
-    const dim = 1 - (1 - depth) * this.dimMix;
-    this.dimNow = dim;
-    const hot = this.hotUri;
+    const { flags, radii, handover, cells, coreCount } = this;
+    // The order of the nodes may have changed, and with it every index the cover lookup holds.
+    this.artIndex = null;
+    const specials: number[] = [];
     const branch = new Set(live.socialPath);
     for (const path of live.musicPaths ?? []) for (const uri of path.uris) branch.add(uri);
+    this.branch = branch;
 
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i];
-      const active = node.uri === hot;
-      const hovered = !active && node.uri === this.hoverUri;
-      const dimmed =
-        focusUri !== null &&
-        !hovered &&
-        !branch.has(node.uri) &&
-        !live.friendHighlight?.music.has(node.uri) &&
-        !focusSet!.has(node.uri);
-      const marked = live.marked.has(node.uri);
-      flags[i] =
-        (dimmed ? FLAG_DIM : 0) |
-        (active ? FLAG_ACTIVE : 0) |
-        (hovered ? FLAG_HOVER : 0) |
-        (marked ? FLAG_MARKED : 0);
+      node.slot = i;
+      flags[i] = this.flagsOf(node);
       radii[i] = this.radiusOf(node);
+      if (
+        i >= coreCount &&
+        (flags[i] & FLAG_SPECIAL ||
+          live.expandingUri === node.uri ||
+          (live.pins[node.uri] !== undefined && node.hub?.type !== 'user'))
+      )
+        specials.push(i);
 
       this.updateCover(i);
       gl?.styleNode(
         i,
         radii[i],
         parseColor(this.colorOf(node)),
-        dimmed ? dim : 1,
         handover[i] * HANDOVER_SLACK,
         cells[i],
+        node.born ?? 0,
+        (flags[i] & FLAG_DIM) !== 0,
       );
+    }
+    this.specialIdx = specials;
+    this.litHot = this.hotUri;
+    if (this.riderMax.length < coreCount) this.riderMax = new Float32Array(coreCount + 256);
+    for (let c = 0; c < coreCount; c += 1) {
+      let largest = 0;
+      for (let i = this.riderStart[c]; i < this.riderStart[c + 1]; i += 1)
+        largest = Math.max(largest, radii[i]);
+      this.riderMax[c] = largest;
     }
     if (!gl) return;
 
@@ -543,60 +764,165 @@ export class GraphCanvas {
       ),
     );
 
-    for (let i = 0; i < links.length; i += 1) {
-      const link = links[i];
-      const source = endNode(link.source);
-      const target = endNode(link.target);
-      const lit = isIncident(link, hot);
-      const within = source?.hub === target || target?.hub === source;
-      const color = live.palette.color[connectionType(link.type, target?.type)];
-      gl.styleLink(
-        i,
-        parseColor(color),
-        lit ? 0.85 : within ? 0.32 : 0.32 * CROSS_LINK_ALPHA,
-        lit ? 1.4 : 0.85,
-        !lit,
-      );
-    }
+    const colors = new Map<string, Rgba>();
+    for (let i = 0; i < links.length; i += 1) this.styleLinkAt(i, colors);
     gl.commitStyles();
+  }
+
+  private styleLinkAt(i: number, colors: Map<string, Rgba>): void {
+    const link = this.links[i];
+    const source = link.source as RenderNode;
+    const target = link.target as RenderNode;
+    const hot = this.hotUri;
+    const lit = hot !== null && (source.uri === hot || target.uri === hot);
+    const within = source.hub === target || target.hub === source;
+    const kind = connectionType(link.type, target.type);
+    let color = colors.get(kind);
+    if (!color) colors.set(kind, (color = parseColor(this.live.palette.color[kind])));
+    this.gl!.styleLink(
+      i,
+      color,
+      lit ? 0.85 : within ? 0.32 : 0.32 * CROSS_LINK_ALPHA,
+      lit ? 1.4 : 0.85,
+      !lit,
+    );
+  }
+
+  /** Recomputes one node's flags; the GPU learns only what changed. */
+  private restyleFlags(i: number): boolean {
+    const node = this.nodes[i];
+    const next = this.flagsOf(node);
+    const before = this.flags[i];
+    if (next === before) return false;
+    this.flags[i] = next;
+    if ((next ^ before) & FLAG_DIM) this.gl?.styleDim(i, (next & FLAG_DIM) !== 0);
+    this.restyleCover(i);
+    if (i >= this.coreCount && next & FLAG_SPECIAL && !this.specialIdx.includes(i))
+      this.specialIdx.push(i);
+    return true;
+  }
+
+  // A focus change touches every node's dimming but only the links around the old and new focus.
+  private restyleFocus(): void {
+    const { nodes, links, gl } = this;
+    let changed = false;
+    for (let i = 0; i < nodes.length; i += 1) changed = this.restyleFlags(i) || changed;
+    if (changed) gl?.commitCovers();
+    const hot = this.hotUri;
+    const before = this.litHot;
+    this.litHot = hot;
+    if (!gl || hot === before) return;
+    const colors = new Map<string, Rgba>();
+    for (let i = 0; i < links.length; i += 1) {
+      const { source, target } = links[i] as { source: RenderNode; target: RenderNode };
+      if (
+        source.uri === hot ||
+        target.uri === hot ||
+        source.uri === before ||
+        target.uri === before
+      )
+        this.styleLinkAt(i, colors);
+    }
+    gl.commitLinkStyles();
+  }
+
+  private restyleHover(): void {
+    let changed = false;
+    for (const uri of this.hoverStale) {
+      const node = uri ? this.renderNodes.get(uri) : undefined;
+      const i = node?.slot;
+      if (i === undefined || this.nodes[i] !== node) continue;
+      changed = this.restyleFlags(i) || changed;
+    }
+    this.hoverStale.length = 0;
+    if (changed) this.gl?.commitCovers();
   }
 
   private paintBase(ctx: CanvasRenderingContext2D): void {
     this.mainPass = true;
     this.hitBounds = null;
+    this.stepGlide();
     this.fadeFocus();
-    const uploaded = this.atlas?.flush();
-    if (this.looksStale) {
+    const uploaded = this.atlas?.flush() ?? [];
+    const restyled = this.looksStale;
+    if (restyled) {
       this.restyle();
       this.looksStale = false;
-    } else if (uploaded || this.artworkStale) {
+      this.focusStale = false;
+      this.hoverStale.length = 0;
+    } else if (this.focusStale) {
+      this.restyleFocus();
+      this.focusStale = false;
+      this.hoverStale.length = 0;
+    } else if (this.hoverStale.length) this.restyleHover();
+    if (restyled) {
+      // A full restyle has already read every cover.
+    } else if (this.artworkStale) {
+      // New addresses can belong to any node, so all of them are looked at once.
+      this.artIndex = null;
       let changed = false;
-      for (let i = 0; i < this.nodes.length; i++) {
-        if (!this.updateCover(i)) continue;
-        changed = true;
-        this.gl?.styleCover(i, this.handover[i] * HANDOVER_SLACK, this.cells[i]);
+      for (let i = 0; i < this.nodes.length; i++) changed = this.restyleCover(i) || changed;
+      if (changed) this.gl?.commitCovers();
+    } else if (uploaded.length || this.artworkFound.length) {
+      let changed = false;
+      for (const uri of this.artworkFound) {
+        const node = this.renderNodes.get(uri);
+        const i = node?.slot;
+        if (i !== undefined && this.nodes[i] === node) changed = this.restyleCover(i) || changed;
+      }
+      if (uploaded.length) {
+        const index = (this.artIndex ??= this.indexArt());
+        for (const url of uploaded)
+          for (const i of index.get(url) ?? []) changed = this.restyleCover(i) || changed;
       }
       if (changed) this.gl?.commitCovers();
     }
     this.artworkStale = false;
+    this.artworkFound.length = 0;
     this.drawGl(ctx);
+    // New arrivals grow in on the GPU; it only needs frames for as long as that lasts.
+    if (performance.now() < this.fadeUntil) this.nudge();
+  }
+
+  private indexArt(): Map<string, number[]> {
+    const index = new Map<string, number[]>();
+    this.nodes.forEach((node, i) => {
+      if (!node.art) return;
+      const list = index.get(node.art);
+      if (list) list.push(i);
+      else index.set(node.art, [i]);
+    });
+    return index;
+  }
+
+  private restyleCover(i: number): boolean {
+    if (!this.updateCover(i)) return false;
+    this.gl?.styleCover(i, this.handover[i] * HANDOVER_SLACK, this.cells[i]);
+    return true;
   }
 
   private updateCover(i: number): boolean {
     const node = this.nodes[i];
     const url = this.images.get(node.uri);
-    if (url !== this.artSource[i]) {
-      this.artSource[i] = url;
-      this.art[i] = url ? coverUrl(url, 'small') : '';
+    // Kept on the node, not by index: the order of the nodes changes with every update.
+    if (url !== node.artFor || node.art === undefined) {
+      node.artFor = url;
+      node.art = url ? coverUrl(url, 'small') : '';
+      // A stale entry under the old address only costs a look at this node; no rebuild needed.
+      if (node.art && this.artIndex) {
+        const list = this.artIndex.get(node.art);
+        if (list) list.push(i);
+        else this.artIndex.set(node.art, [i]);
+      }
     }
-    const cell = this.art[i] ? (this.atlas?.cellOf(this.art[i]) ?? -1) : -1;
+    const cell = node.art ? (this.atlas?.cellOf(node.art) ?? -1) : -1;
     const handover =
       cell >= 0
         ? 0
         : this.flags[i] & FLAG_SPECIAL
           ? -1
           : node.type !== 'track'
-            ? AVATAR_MIN_SCREEN_RADIUS
+            ? PLACEHOLDER_FROM_PX
             : 0;
     const changed = cell !== this.cells[i] || handover !== this.handover[i];
     this.cells[i] = cell;
@@ -604,23 +930,38 @@ export class GraphCanvas {
     return changed;
   }
 
-  artworkChanged(): void {
-    this.artworkStale = true;
+  /** `found` names the nodes that got a cover address; without it every node is looked at. */
+  artworkChanged(found?: readonly string[]): void {
+    if (found) this.artworkFound.push(...found);
+    else this.artworkStale = true;
     this.nudge();
   }
 
   private drawGl(ctx: CanvasRenderingContext2D): void {
     const { gl, surface } = this;
+    const { a, e, f } = ctx.getTransform();
+    this.riderAlpha = smoothstep(RIDER_HIDE_PX, RIDER_SHOW_PX, TRACK_RADIUS * a);
     if (!gl) return;
     gl.resize(surface.width, surface.height);
-    if (this.placesStale) {
-      gl.syncPositions();
+    const riders = this.riderAlpha > 0;
+    if (this.placesStale || (riders && !this.ridersPlaced)) {
+      // Far out only the bubbles move on screen; their contents are written once they show.
+      const limit = riders ? Infinity : this.coreCount;
+      const only = riders && !this.ridersPlaced ? null : this.glidePlaces;
+      if (only) gl.syncSome(only, limit);
+      else gl.syncPositions(limit);
+      this.ridersPlaced = riders;
       this.placesStale = false;
+      this.glidePlaces = null;
     }
-    const { a, e, f } = ctx.getTransform();
     const pixelRatio = surface.width / (surface.clientWidth || surface.width);
     const crowd = this.links.length / LINK_FADE_FROM;
     gl.draw({
+      now: clock(),
+      dimAlpha: this.dimAlpha(),
+      riderFrom: this.coreCount,
+      linkRiderFrom: this.coreLinkCount,
+      riderAlpha: this.riderAlpha,
       scale: a,
       x: e,
       y: f,
@@ -637,16 +978,24 @@ export class GraphCanvas {
     this.mainPass = false;
     if (this.pickDirty && this.pointer) this.setHover(this.nodeAt(this.pointer)?.uri ?? null);
     this.pickDirty = false;
-    const { nodes, flags, radii, handover, cells, art, gl, atlas, live, paint, labels } = this;
+    const { nodes, gl, live, paint, labels, frame, coreCount, riderStart } = this;
     const view = boundsOf(ctx);
-    const reach = LABEL_REACH_PX / scale;
+    const pixelRatio = this.surface.width / (this.surface.clientWidth || this.surface.width);
+    // Without the GPU layer drawGl does not run, so the level of detail is worked out here.
+    if (!gl)
+      this.riderAlpha = smoothstep(RIDER_HIDE_PX, RIDER_SHOW_PX, TRACK_RADIUS * scale * pixelRatio);
+    Object.assign(frame, {
+      scale,
+      view,
+      reach: LABEL_REACH_PX / scale,
+      pixelRatio,
+      asks: COVER_ASKS_PER_FRAME,
+    });
     paint.palette = live.palette;
     paint.sizeByDegree = live.sizeByDegree;
-    paint.dimAlpha = this.dimNow;
+    paint.dimAlpha = this.dimAlpha();
     labels.length = 0;
     nextSpriteFrame();
-    let asks = COVER_ASKS_PER_FRAME;
-    const pixelRatio = this.surface.width / (this.surface.clientWidth || this.surface.width);
     this.missingArtwork.length = 0;
     if (!gl) this.paintBackdrops(ctx);
     if (live.socialPath?.length) this.paintPath(ctx, scale, live.socialPath, 'user', false);
@@ -657,71 +1006,115 @@ export class GraphCanvas {
     for (const path of live.musicPaths ?? [])
       this.paintPath(ctx, scale, path.uris, path.type, true);
 
-    for (let i = 0; i < nodes.length; i += 1) {
-      const node = nodes[i];
-      const { x, y } = node;
+    if (this.painted.length < nodes.length) this.painted = new Uint32Array(nodes.length + 1024);
+    const stamp = ++this.paintStamp;
+    const ridersShown = this.riderAlpha > 0;
+    const { reach } = frame;
+    // Covers are asked for and kept alive every few frames; in between, contents too small for
+    // an avatar or a label have nothing for this layer to do.
+    const coverPass = stamp % COVER_SCAN_FRAMES === 0;
+    frame.coverPass = coverPass;
+    const smallest = gl
+      ? Math.min(coverPass ? COVER_FROM_PX / pixelRatio : Infinity, DETAIL_FROM_PX)
+      : 0;
+    // Culled bubble by bubble: what lies outside the view is skipped with all of its contents.
+    for (let c = 0; c < coreCount; c += 1) {
+      const hub = nodes[c];
+      const { x, y } = hub;
       if (x === undefined || y === undefined) continue;
-      const r = radii[i];
+      const extent = (hub.discRadius || this.radii[c]) + reach;
       if (
-        x + r < view.left - reach ||
-        x - r > view.right + reach ||
-        y + r < view.top - reach ||
-        y - r > view.bottom
+        x + extent < view.left ||
+        x - extent > view.right ||
+        y + extent < view.top ||
+        y - extent > view.bottom
       )
         continue;
-
-      const px = r * scale;
-      const flag = flags[i];
-      const special = (flag & FLAG_SPECIAL) !== 0;
-      const inView =
-        x + r >= view.left && x - r <= view.right && y + r >= view.top && y - r <= view.bottom;
-      if (inView && px * pixelRatio >= COVER_FROM_PX) {
-        // Only what is looked at is fetched: its cover if the address is known, else the address.
-        if (cells[i] >= 0) atlas!.touch(cells[i]);
-        else if (art[i] && atlas && asks > 0) {
-          if (atlas.request(art[i], this.artSource[i])) asks -= 1;
-        } else if (!art[i] && live.onWantArtwork) {
-          this.missingArtwork.push(node.uri);
-        }
+      this.paintOne(ctx, c, stamp);
+      // Contents too small for a cover, a label or an avatar leave nothing for this layer to do.
+      // They come largest first, so the loop stops at the first one that small.
+      if (!ridersShown || this.riderMax[c] * scale < smallest) continue;
+      for (let i = riderStart[c]; i < riderStart[c + 1]; i += 1) {
+        if (this.radii[i] * scale < smallest) break;
+        this.paintOne(ctx, i, stamp);
       }
-      // Nearly every node of a wide view leaves here: the GPU layer has drawn all there is.
-      if (gl && !special && px < AVATAR_MIN_SCREEN_RADIUS) continue;
-
-      if (px >= LABEL_MIN_SCREEN_RADIUS || special) labels.push(i);
-      const handed = handover[i] < 0 || (handover[i] > 0 && px >= handover[i]);
-      // Up close the atlas thumbnail turns soft, so a full-size cover goes on top.
-      const closeUp = px >= CLOSE_UP_PX && (handed || (cells[i] >= 0 && !(flag & FLAG_DIM)));
-      const pinned = live.pins[node.uri] !== undefined && node.hub?.type !== 'user';
-      const expanding = live.expandingUri === node.uri;
-      if (!inView) continue;
-      const profileRim =
-        node.type === 'user' && live.guides && showsProfileRim(px)
-          ? profilePinColor(node.uri, live.rootUri, live.guides)
-          : undefined;
-      if (gl && !handed && !special && !closeUp && !pinned && !expanding && !profileRim) continue;
-      paint.profileRim = profileRim;
-
-      paint.color = this.colorOf(node);
-      paint.emphasis =
-        flag & FLAG_ACTIVE
-          ? 'active'
-          : flag & FLAG_HOVER
-            ? 'hover'
-            : flag & FLAG_DIM
-              ? 'dim'
-              : 'none';
-      paint.marked = (flag & FLAG_MARKED) !== 0;
-      paint.expandable = canExpand(node) && !live.expanded.has(node.uri);
-      paint.expanding = expanding;
-      paint.pinned = pinned;
-      paint.base = !gl || handed;
-      paint.closeUp = gl ? closeUp : px >= COVER_FROM_PX;
-      paintNode(node, ctx, scale, paint);
     }
+    // Selected, marked or pinned contents are decorated even when their bubble is a dot.
+    for (const i of this.specialIdx) if (i < nodes.length) this.paintOne(ctx, i, stamp);
 
     this.requestMissingArtwork();
     this.paintLabels(ctx, scale);
     this.placeGuides(ctx);
+  }
+
+  private paintOne(ctx: CanvasRenderingContext2D, i: number, stamp: number): void {
+    if (this.painted[i] === stamp) return;
+    this.painted[i] = stamp;
+    const { nodes, flags, radii, handover, cells, gl, atlas, live, paint, labels, frame } = this;
+    const { scale, view, reach, pixelRatio } = frame;
+    const node = nodes[i];
+    const { x, y } = node;
+    if (x === undefined || y === undefined) return;
+    const r = radii[i];
+    if (
+      x + r < view.left - reach ||
+      x - r > view.right + reach ||
+      y + r < view.top - reach ||
+      y - r > view.bottom
+    )
+      return;
+
+    const px = r * scale;
+    const flag = flags[i];
+    const special = (flag & FLAG_SPECIAL) !== 0;
+    const inView =
+      x + r >= view.left && x - r <= view.right && y + r >= view.top && y - r <= view.bottom;
+    if (frame.coverPass && inView && px * pixelRatio >= COVER_FROM_PX) {
+      // Only what is looked at is fetched: its cover if the address is known, else the address.
+      if (cells[i] >= 0) atlas!.touch(cells[i]);
+      else if (node.art && atlas && frame.asks > 0) {
+        if (atlas.request(node.art, node.artFor)) frame.asks -= 1;
+      } else if (!node.art && live.onWantArtwork) {
+        this.missingArtwork.push(node.uri);
+      }
+    }
+    // Nearly every node of a wide view leaves here: the GPU layer has drawn all there is.
+    if (gl && !special && px < DETAIL_FROM_PX) return;
+
+    if (px >= LABEL_MIN_SCREEN_RADIUS || special) labels.push(i);
+    const handed = handover[i] < 0 || (handover[i] > 0 && px >= handover[i]);
+    // Up close the atlas thumbnail turns soft, so a full-size cover goes on top.
+    const closeUp = px >= CLOSE_UP_PX && (handed || (cells[i] >= 0 && !(flag & FLAG_DIM)));
+    const pinned = live.pins[node.uri] !== undefined && node.hub?.type !== 'user';
+    const expanding = live.expandingUri === node.uri;
+    if (!inView) return;
+    const profileRim =
+      node.type === 'user' && live.guides && showsProfileRim(px)
+        ? profilePinColor(node.uri, live.rootUri, live.guides)
+        : undefined;
+    if (gl && !handed && !special && !closeUp && !pinned && !expanding && !profileRim) return;
+    paint.profileRim = profileRim;
+
+    paint.color = this.colorOf(node);
+    paint.emphasis =
+      flag & FLAG_ACTIVE
+        ? 'active'
+        : flag & FLAG_HOVER
+          ? 'hover'
+          : flag & FLAG_DIM
+            ? 'dim'
+            : 'none';
+    paint.marked = (flag & FLAG_MARKED) !== 0;
+    paint.expandable = canExpand(node) && !live.expanded.has(node.uri);
+    paint.expanding = expanding;
+    paint.pinned = pinned;
+    paint.base = !gl || handed;
+    paint.closeUp = gl ? closeUp : px >= COVER_FROM_PX;
+    // What has just arrived grows in on the GPU; its decorations fade in with it.
+    const age = node.born ? (clock() - node.born) / (BIRTH_MS / 1000) : 1;
+    if (age < 1) ctx.globalAlpha = Math.max(0, age);
+    paintNode(node, ctx, scale, paint);
+    if (age < 1) ctx.globalAlpha = 1;
   }
 
   private requestMissingArtwork(): void {
@@ -839,7 +1232,9 @@ export class GraphCanvas {
     const { x, y } = node;
     if (x === undefined || y === undefined) return;
     const view = (this.hitBounds ??= boundsOf(ctx));
+    // A bubble is grabbed by its anchor; the space between its contents pans the view.
     const r = this.radiusOf(node) + HIT_PAD_PX / scale;
+    if (r * scale < MIN_GRAB_PX) return;
     if (x + r < view.left || x - r > view.right || y + r < view.top || y - r > view.bottom) return;
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -861,6 +1256,7 @@ export class GraphCanvas {
 
   /** Drops hover and focus that the current filters have taken off screen. */
   dropHiddenFocus(shown: Set<string>): void {
+    this.focusStale = true;
     if (this.hoverUri && !shown.has(this.hoverUri)) this.hoverUri = null;
     if (this.focusUri && !shown.has(this.focusUri)) {
       this.focusUri = null;
@@ -871,16 +1267,68 @@ export class GraphCanvas {
     this.settleFocus(0);
   }
 
-  /** `fresh` lays the graph out from scratch; otherwise the settled layout is only relaxed. */
+  /**
+   * `fresh` lays the graph out from scratch; otherwise the settled layout is only relaxed.
+   * The grouping is worked out on a worker while the current picture keeps moving; updates that
+   * arrive meanwhile are merged and applied after it.
+   */
   setData(nodes: RenderNode[], links: RenderLink[], fresh: boolean): void {
+    const queued = this.queuedData;
+    this.queuedData = { nodes, links, fresh: fresh || Boolean(queued?.fresh) };
+    if (queued || this.applying) return;
+    setTimeout(() => void this.applyQueuedData(), 0);
+  }
+
+  private async applyQueuedData(): Promise<void> {
+    const queued = this.queuedData;
+    if (!queued || this.applying || this.destroyed) return;
+    this.queuedData = null;
+    this.applying = true;
+    try {
+      const pending = await this.forces.planGraph(queued.nodes, queued.links, this.renderNodes);
+      if (!this.destroyed) this.applyData(queued.nodes, queued.links, queued.fresh, pending);
+    } finally {
+      this.applying = false;
+    }
+    if (this.destroyed) return;
+    if (this.queuedData) {
+      setTimeout(() => void this.applyQueuedData(), 0);
+      return;
+    }
+    const center = this.centerQueued;
+    const fit = this.fitQueued;
+    this.centerQueued = null;
+    this.fitQueued = null;
+    if (fit) this.fitNodes(fit);
+    if (center) this.centerOn(center);
+  }
+
+  private applyData(
+    nodes: RenderNode[],
+    links: RenderLink[],
+    fresh: boolean,
+    pending: PendingPlan,
+  ): void {
+    this.endGlide();
     const before = this.nodes.length;
     const churn = Math.abs(nodes.length - before) / Math.max(nodes.length, before, 1);
+    // Whatever turns up after the first picture grows in; the first picture is just there.
+    const born = before && !fresh ? clock() : 0;
+    let arrived = false;
+    for (const node of nodes) {
+      if (node.born !== undefined) continue;
+      node.born = born;
+      arrived ||= born > 0;
+    }
+    if (arrived) this.fadeUntil = performance.now() + this.duration(BIRTH_MS);
     this.nodes = nodes;
     this.links = links;
-    this.forces.setGraph(nodes, links);
+    this.forces.adoptGraph(nodes, links, pending);
     this.warm(fresh || !before ? 1 : Math.min(1, REFINE_HEAT + churn));
-    this.fg.graphData({ nodes, links });
-    this.followBubbles();
+    // force-graph runs the simulation, zoom and dragging for the bubbles only; their contents
+    // follow by hand, and links are drawn by the GPU layer.
+    this.fg.graphData({ nodes: this.forces.core, links: this.gl ? [] : links });
+    this.followBubbles(Boolean(before) && !fresh);
     const { graph, rootUri } = this.live;
     const guideUris = new Set(rootUri ? [rootUri, ...directFriends(graph, rootUri)] : []);
     this.people = guideUris.size ? nodes.filter((node) => guideUris.has(node.uri)) : [];
@@ -889,14 +1337,46 @@ export class GraphCanvas {
     this.fg.resumeAnimation();
   }
 
+  // Bubbles first and every bubble's contents in one run after them, links between bubbles
+  // first: far out the GPU layer then draws a prefix, and culling skips a bubble at once.
+  private arrange(): void {
+    const { core, riders } = this.forces;
+    // Bubbles come first, so a bubble's index in the plan is already its slot in the draw order.
+    core.forEach((node, i) => (node.slot = i));
+    const start = new Int32Array(core.length + 1);
+    for (const rider of riders) start[rider.hub!.slot! + 1] += 1;
+    for (let c = 0; c < core.length; c += 1) start[c + 1] += start[c];
+    const ordered = new Array<RenderNode>(core.length + riders.length);
+    core.forEach((node, i) => (ordered[i] = node));
+    // The plan lists each bubble's riders largest first; the fill keeps that order.
+    const fill = start.slice();
+    for (const rider of riders) ordered[core.length + fill[rider.hub!.slot!]++] = rider;
+    for (let c = 0; c <= core.length; c += 1) start[c] += core.length;
+    this.nodes = ordered;
+    this.coreCount = core.length;
+    this.riderStart = start;
+
+    const between: RenderLink[] = [];
+    const inside: RenderLink[] = [];
+    for (const link of this.links) {
+      const source = endNode(link.source);
+      const target = endNode(link.target);
+      (source?.hub || target?.hub ? inside : between).push(link);
+    }
+    this.coreLinkCount = between.length;
+    this.links = between.concat(inside);
+  }
+
   // The bubbles are whatever the last plan made of the graph, so the layers re-read them after it.
-  private followBubbles(): void {
+  private followBubbles(refine = false): void {
+    this.arrange();
     this.pickDirty = true;
-    this.fg.cooldownTicks(this.forces.settleTicks);
+    this.ridersPlaced = false;
+    this.fg.cooldownTicks(this.forces.settleTicks(refine));
     this.bubbles = this.forces.bubbles;
     this.gl?.setGraph(this.nodes, this.links, this.bubbles);
     this.looksStale = true;
-    this.placesStale = true;
+    this.touchPlaces();
   }
 
   applyPhysics(reheat = false): void {
@@ -930,7 +1410,7 @@ export class GraphCanvas {
   resume(): void {
     if (this.destroyed) return;
     this.looksStale = true;
-    this.placesStale = true;
+    this.touchPlaces();
     this.fg.resumeAnimation();
     this.redraw();
   }
@@ -938,6 +1418,11 @@ export class GraphCanvas {
   /** False when the node has no projected position yet, so the caller can retry after a frame. */
   centerOn(uri: string): boolean {
     if (this.destroyed) return false;
+    // A node from an update still on its way gets its place with that update.
+    if (this.queuedData || this.applying) {
+      this.centerQueued = uri;
+      return true;
+    }
     const node = this.renderNodes.get(uri);
     if (node?.x === undefined || node.y === undefined) return false;
     const ms = this.duration(FOCUS_MS);
@@ -953,9 +1438,39 @@ export class GraphCanvas {
     this.fg.zoomToFit(this.duration(FIT_MS), FIT_PADDING);
   }
 
+  // force-graph only knows the bubbles, so fitting a set that may hold their contents is done here.
   fitNodes(uris: ReadonlySet<string>): void {
+    // What is to be framed may have arrived with an update still on its way.
+    if (this.queuedData || this.applying) {
+      this.fitQueued = uris;
+      void this.applyQueuedData();
+      return;
+    }
     this.fitted = true;
-    this.fg.zoomToFit(this.duration(FIT_MS), FIT_PADDING * 2, (node) => uris.has(node.uri));
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const uri of uris) {
+      const node = this.renderNodes.get(uri);
+      if (node?.x === undefined || node.y === undefined) continue;
+      const r = this.radiusOf(node);
+      left = Math.min(left, node.x - r);
+      right = Math.max(right, node.x + r);
+      top = Math.min(top, node.y - r);
+      bottom = Math.max(bottom, node.y + r);
+    }
+    if (!Number.isFinite(left)) return;
+    const pad = FIT_PADDING * 2;
+    const k = Math.max(
+      1e-6,
+      Math.min(
+        (this.surface.clientWidth - pad * 2) / Math.max(right - left, 1e-6),
+        (this.surface.clientHeight - pad * 2) / Math.max(bottom - top, 1e-6),
+      ),
+    );
+    const ms = this.duration(FIT_MS);
+    this.fg.centerAt((left + right) / 2, (top + bottom) / 2, ms).zoom(k, ms);
   }
 
   capturePng(): Promise<Blob | null> {

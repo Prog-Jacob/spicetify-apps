@@ -1,6 +1,5 @@
 import { EDGE_TYPE, NODE_TYPE } from '../constants';
 import type { MusicGraph } from './music-graph';
-import { adjacencyOf } from './node-query';
 
 /** Direct following and follower profiles, excluding friends discovered a hop further away. */
 export function directFriends(graph: MusicGraph, rootUri: string): string[] {
@@ -34,19 +33,14 @@ export function socialTree(
   if (!visible.has(rootUri)) return parents;
 
   const isProfile = (uri: string) => visible.has(uri) && graph.node(uri)?.type === NODE_TYPE.USER;
-  const neighbors = adjacencyOf(
-    graph
-      .links()
-      .filter(
-        ({ type, source, target }) =>
-          type === EDGE_TYPE.FOLLOWS && isProfile(source) && isProfile(target),
-      ),
-  );
+  // Walks each profile's own follows instead of filtering every link of a large library.
   const queue = [rootUri];
   parents.set(rootUri, null);
   for (const uri of queue) {
-    for (const neighbor of neighbors.get(uri) ?? []) {
-      if (parents.has(neighbor)) continue;
+    for (const { source, target, type } of graph.edgesOf(uri)) {
+      if (type !== EDGE_TYPE.FOLLOWS) continue;
+      const neighbor = source === uri ? target : source;
+      if (parents.has(neighbor) || !isProfile(neighbor)) continue;
       parents.set(neighbor, uri);
       queue.push(neighbor);
     }

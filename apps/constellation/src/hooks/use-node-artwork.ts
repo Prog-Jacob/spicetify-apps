@@ -20,6 +20,8 @@ export const useNodeArtwork = (
     imageByUri.clear();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let dirty = false;
+    // Only the nodes that got a cover are looked at again; a settled request just needs a frame.
+    const found: string[] = [];
     const publish = () => {
       if (dirty) onFound?.();
       dirty = false;
@@ -29,7 +31,7 @@ export const useNodeArtwork = (
       timer = setTimeout(() => {
         timer = undefined;
         publish();
-        canvas?.artworkChanged();
+        canvas?.artworkChanged(found.splice(0));
       }, REPAINT_THROTTLE_MS);
     };
     const lookup = new ArtworkFinder(
@@ -39,6 +41,7 @@ export const useNodeArtwork = (
         if (imageByUri.has(uri)) return;
         imageByUri.set(uri, url);
         images.set(uri, url);
+        found.push(uri);
         dirty = true;
         repaint();
       },

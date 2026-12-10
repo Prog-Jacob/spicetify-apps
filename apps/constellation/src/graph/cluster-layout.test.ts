@@ -4,7 +4,13 @@ import { nodeRadius } from './node-style';
 import { MusicGraph } from './music-graph';
 import { ClusterForces } from './force-config';
 import type { NodeType, EdgeType } from '../types/graph';
-import { planClusters, seedPositions } from './cluster-layout';
+import {
+  applyPlan,
+  preparePlan,
+  planClusters,
+  seedPositions,
+  computePlanAsync,
+} from './cluster-layout';
 import { projectNodes, type RenderNode, type RenderLink } from './render-data';
 
 const node = (id: string, type: NodeType = 'track'): RenderNode => ({
@@ -259,4 +265,41 @@ test('seeding places every node and leaves placed ones where they are', () => {
   assert.deepEqual([nodes[0].x, nodes[0].y], [100, -50]);
   for (const n of nodes) assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `${n.id} placed`);
   assert.equal(nodes[2].x, 100 + nodes[2].slotX!, 'a rider starts in its slot');
+});
+
+test('a plan made in two steps, as for a worker, matches the one made in one go', async () => {
+  const make = () => {
+    const nodes = [
+      node('me', 'user'),
+      node('mix', 'playlist'),
+      node('album', 'album'),
+      node('artist', 'artist'),
+      ...Array.from({ length: 12 }, (_, i) => node(`t${i}`)),
+    ];
+    nodes[1].profileUri = 'me';
+    const links = [
+      link('me', 'mix', 'owns'),
+      link('album', 'artist', 'made_by'),
+      ...Array.from({ length: 12 }, (_, i) => link(i % 3 ? 'mix' : 'album', `t${i}`)),
+      link('t0', 'artist', 'performed_by'),
+      link('t1', 'missing'),
+    ];
+    return { nodes, links };
+  };
+  const sync = make();
+  const one = planClusters(sync.nodes, sync.links, radiusOf, 4);
+  const split = make();
+  const known = new Map(split.nodes.map((n) => [n.id, n]));
+  // A lookup that knows a node outside this pass must not pull it in.
+  known.set('missing', node('missing'));
+  const out = await computePlanAsync(preparePlan(split.nodes, split.links, radiusOf, 4, known));
+  const two = applyPlan(split.nodes, out);
+  const shape = (plan: typeof one) => ({
+    core: plan.core.map((n) => n.id),
+    riders: plan.riders.map((n) => [n.id, n.hub?.id, n.slotX, n.slotY]),
+    springs: plan.springs.map((s) => [s.source.id, s.target.id, s.weight]),
+    discs: plan.core.map((n) => [n.discRadius, n.riderCount]),
+  });
+  assert.deepEqual(shape(two), shape(one));
+  assert.equal(split.links.at(-1)!.target, 'missing');
 });

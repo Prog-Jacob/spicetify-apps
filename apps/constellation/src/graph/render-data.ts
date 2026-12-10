@@ -26,6 +26,17 @@ export type RenderNode = GraphNode & {
   discRadius?: number;
   /** The colour of the bubble this node anchors. */
   tint?: string;
+  /** When it first appeared, in seconds on the canvas clock; 0 for what was there from the start. */
+  born?: number;
+  /** Stamp of the last cluster plan that included this node. */
+  plan?: number;
+  /** The picture address the cover below was made from, and the atlas-sized cover itself. */
+  artFor?: string;
+  art?: string;
+  /** Where the canvas last placed this node in its draw order. */
+  slot?: number;
+  /** How many nodes ride in this node's bubble. */
+  riderCount?: number;
 };
 
 export type RenderLink = LinkObject<RenderNode> & { type: EdgeType };

@@ -65,6 +65,10 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
   const lastRevisionRef = useRef(-1);
   const homesRef = useRef<ReadonlyMap<string, string>>(new Map());
   const baseLinksRef = useRef<RenderLink[]>([]);
+  // The projection only changes with the graph; a filter change reuses it.
+  const projectedRef = useRef<RenderNode[]>([]);
+  // The same edge keeps the same link object, which stays pointed at its nodes between updates.
+  const linkObjects = useRef(new WeakMap<GraphEdge, RenderLink>()).current;
   const pendingFocusRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -93,26 +97,40 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
     [canvas],
   );
 
+  // Nodes this view fixed in place; only they can need releasing, so not every node is visited.
+  const fixedNodes = useRef(new Set<RenderNode>()).current;
   const applyFixedPositions = useCallback(() => {
     const { pins, frozen } = latest.current;
-    for (const node of renderNodes.values()) {
+    const fix = (node: RenderNode, x: number | undefined, y: number | undefined) => {
+      node.fx = x;
+      node.fy = y;
+      fixedNodes.add(node);
+    };
+    if (frozen) {
+      for (const node of renderNodes.values()) {
+        const pinned = node.hub?.type === 'user' ? undefined : pins[node.uri];
+        fix(node, pinned?.x ?? node.x, pinned?.y ?? node.y);
+      }
+      return;
+    }
+    const keep = new Set<RenderNode>();
+    for (const [uri, pinned] of Object.entries(pins)) {
+      const node = renderNodes.get(uri);
       // Older layouts could pin an album on its own. Its saved position stays available if
       // the profile is filtered out, but inside the profile it follows the bubble's anchor.
-      const pinned = node.hub?.type === 'user' ? undefined : pins[node.uri];
-      if (pinned) {
-        node.fx = pinned.x;
-        node.fy = pinned.y;
-        node.x ??= pinned.x;
-        node.y ??= pinned.y;
-      } else if (frozen) {
-        node.fx = node.x;
-        node.fy = node.y;
-      } else if (node.fx != null || node.fy != null) {
-        node.fx = undefined;
-        node.fy = undefined;
-      }
+      if (!node || node.hub?.type === 'user') continue;
+      fix(node, pinned.x, pinned.y);
+      node.x ??= pinned.x;
+      node.y ??= pinned.y;
+      keep.add(node);
     }
-  }, [latest, renderNodes]);
+    for (const node of fixedNodes) {
+      if (keep.has(node)) continue;
+      node.fx = undefined;
+      node.fy = undefined;
+      fixedNodes.delete(node);
+    }
+  }, [latest, renderNodes, fixedNodes]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -120,12 +138,18 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
     const extraChanged = lastExtraLinksRef.current !== extraLinks;
     const revisionChanged = graphChanged || lastRevisionRef.current !== revision;
     if (revisionChanged) homesRef.current = profileHomes(graph);
-    if (revisionChanged || extraChanged)
-      baseLinksRef.current = [...graph.links(), ...extraLinks].map((link) => ({ ...link }));
+    if (revisionChanged || extraChanged) {
+      const links = graph.links().map((edge) => {
+        let link = linkObjects.get(edge);
+        if (!link) linkObjects.set(edge, (link = { ...edge }));
+        return link;
+      });
+      for (const edge of extraLinks) links.push({ ...edge });
+      baseLinksRef.current = links;
+    }
 
-    const nodes = projectNodes(graph, renderNodes, homesRef.current).filter((node) =>
-      visibleUris.has(node.uri),
-    );
+    if (revisionChanged) projectedRef.current = projectNodes(graph, renderNodes, homesRef.current);
+    const nodes = projectedRef.current.filter((node) => visibleUris.has(node.uri));
     canvas.dropHiddenFocus(visibleUris);
 
     const links = baseLinksRef.current.filter(
@@ -144,7 +168,16 @@ const GraphView = forwardRef<GraphViewHandle, Props>((props, ref) => {
       pendingFocusRef.current = null;
       requestAnimationFrame(() => canvas.centerOn(pending));
     }
-  }, [canvas, graph, revision, extraLinks, visibleUris, renderNodes, applyFixedPositions]);
+  }, [
+    canvas,
+    graph,
+    revision,
+    extraLinks,
+    visibleUris,
+    renderNodes,
+    linkObjects,
+    applyFixedPositions,
+  ]);
 
   useEffect(() => canvas?.applyBackground(), [canvas, palette]);
   useEffect(() => canvas?.nudge(), [canvas, props.guides]);

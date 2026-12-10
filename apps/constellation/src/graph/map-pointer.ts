@@ -8,12 +8,15 @@ export function pickDot(
   x: number,
   y: number,
   zoom: number,
+  /** Only nodes from `from` up to `count` take part, e.g. the contents of one bubble. */
+  count = nodes.length,
+  from = 0,
 ): RenderNode | null {
   const pad = 1 / zoom;
   const minRadius = MIN_DOT_PX / zoom;
   let nearest: RenderNode | null = null;
   let gap = pad;
-  for (let i = nodes.length - 1; i >= 0; i--) {
+  for (let i = Math.min(count, nodes.length) - 1; i >= from; i--) {
     const node = nodes[i];
     if (node.x === undefined || node.y === undefined) continue;
     const r = Math.max(radii[i], minRadius);

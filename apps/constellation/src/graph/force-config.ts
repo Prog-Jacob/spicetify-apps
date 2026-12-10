@@ -6,8 +6,12 @@ import type { RenderNode, RenderLink } from './render-data';
 import {
   BUBBLE_BACKDROP_PAD,
   footprint,
+  applyPlan,
+  preparePlan,
   planClusters,
   seedPositions,
+  computePlanAsync,
+  type PlanOutput,
   type ClusterPlan,
 } from './cluster-layout';
 
@@ -62,6 +66,8 @@ export const REFINE_HEAT = 0.3;
 
 type Radius = (node: RenderNode) => number;
 
+export type PendingPlan = { out: PlanOutput; settings: number };
+
 /**
  * The simulation's forces. Only the anchor of each bubble is simulated; every rider is carried
  * along at its slot in the disc, which keeps a library of tens of thousands of tracks cheap.
@@ -72,6 +78,8 @@ export class ClusterForces {
   private plan: ClusterPlan = { core: [], riders: [], springs: [] };
   private params: PhysicsParams = PHYSICS_DEFAULTS;
   private radiusOf: Radius = (node) => node.radius;
+  /** Counts `configure` calls, so a plan made before one is known to be out of date. */
+  private settings = 0;
   private heat = 1;
   private homed = false;
   private readonly solver = new CoreSolver();
@@ -83,7 +91,6 @@ export class ClusterForces {
     links: () => this.coreForce,
   });
 
-  private readonly riderCounts = new Map<RenderNode, number>();
   private readonly tints = new Map<string, string>();
 
   /** `idle` is asked every tick: a frozen graph has nothing to solve. */
@@ -113,7 +120,30 @@ export class ClusterForces {
   configure(params: PhysicsParams, radiusOf: Radius): void {
     this.params = params;
     this.radiusOf = radiusOf;
+    this.settings += 1;
     this.replan();
+  }
+
+  /**
+   * Plans a graph off the main thread; the current layout keeps running until `adoptGraph`.
+   * The plan is only good for the settings it was made with, so it notes which they were.
+   */
+  async planGraph(
+    nodes: RenderNode[],
+    links: RenderLink[],
+    known?: ReadonlyMap<string, RenderNode>,
+  ): Promise<PendingPlan> {
+    const { settings } = this;
+    const input = preparePlan(nodes, links, this.radiusOf, this.params.spacing / 2, known);
+    return { out: await computePlanAsync(input), settings };
+  }
+
+  /** Takes over a graph planned by `planGraph`, or plans it here if the settings moved since. */
+  adoptGraph(nodes: RenderNode[], links: RenderLink[], pending: PendingPlan): void {
+    this.nodes = nodes;
+    this.links = links;
+    if (pending.settings !== this.settings) this.replan();
+    else this.adopt(applyPlan(nodes, pending.out));
   }
 
   setHeat(heat: number): void {
@@ -138,8 +168,23 @@ export class ClusterForces {
     return this.plan.core.length;
   }
 
-  get settleTicks(): number {
-    return this.coreCount >= LARGE_CORE ? LARGE_SETTLE_TICKS : SETTLE_TICKS;
+  /** What the simulation moves; force-graph is given only these, the riders follow by hand. */
+  get core(): RenderNode[] {
+    return this.plan.core;
+  }
+
+  /** Everything riding in a bubble, bubble by bubble and largest first within each. */
+  get riders(): RenderNode[] {
+    return this.plan.riders;
+  }
+
+  /**
+   * Simulation steps after a change. A large library that only gained or lost a little goes
+   * straight to the final packing: its steps would cost more frames than they move anything.
+   */
+  settleTicks(refine = false): number {
+    if (this.coreCount < LARGE_CORE) return SETTLE_TICKS;
+    return refine ? 0 : LARGE_SETTLE_TICKS;
   }
 
   cancelFinish(): void {
@@ -197,16 +242,17 @@ export class ClusterForces {
   }
 
   private replan(): void {
+    // The knob is the room a node keeps free; half of it lies on either side of a gap.
+    this.adopt(planClusters(this.nodes, this.links, this.radiusOf, this.params.spacing / 2));
+  }
+
+  private adopt(plan: ClusterPlan): void {
     this.cancelFinish();
     const { repulsion, linkLength } = this.params;
-    // The knob is the room a node keeps free; half of it lies on either side of a gap.
     const spacing = this.params.spacing / 2;
     const between = bubbleGap(this.params.spacing);
     for (const node of this.nodes) node.tint = undefined;
-    this.plan = planClusters(this.nodes, this.links, this.radiusOf, spacing);
-    this.riderCounts.clear();
-    for (const rider of this.plan.riders)
-      this.riderCounts.set(rider.hub!, (this.riderCounts.get(rider.hub!) ?? 0) + 1);
+    this.plan = plan;
     // A bubble keeps the colour it was first given, whatever the filters do to the rest.
     for (const anchor of this.bubbles) {
       if (!this.tints.has(anchor.uri)) this.tints.set(anchor.uri, clusterColor(this.tints.size));
@@ -219,7 +265,7 @@ export class ClusterForces {
       reachOf: (node) =>
         node.discRadius ? node.discRadius + spacing : this.radiusOf(node) + spacing / 2,
       haloOf: (node) => (node.discRadius ? between / 2 : 0),
-      chargeOf: (node) => repulsion * (1 + Math.sqrt(this.riderCounts.get(node) ?? 0)),
+      chargeOf: (node) => repulsion * (1 + Math.sqrt(node.riderCount ?? 0)),
       restOf: ({ source, target }) =>
         footprint(source, this.radiusOf) +
         footprint(target, this.radiusOf) +
@@ -247,18 +293,25 @@ export class ClusterForces {
     });
   }
 
+  // Riders are not part of the simulation, so they are moved here, to where their hub will be
+  // once this tick's velocities are applied.
   private tickRiders(): void {
     if (this.idle()) return;
     for (const rider of this.plan.riders) {
+      if (rider.fx != null && rider.fy != null) {
+        rider.x = rider.fx;
+        rider.y = rider.fy;
+        continue;
+      }
       const hub = rider.hub!;
       const dx = (hub.fx ?? hub.x! + hub.vx! * VELOCITY_KEEP) + rider.slotX! - rider.x!;
       const dy = (hub.fy ?? hub.y! + hub.vy! * VELOCITY_KEEP) + rider.slotY! - rider.y!;
       const far = dx * dx + dy * dy;
       const step =
         far <= RIDER_SNAP * RIDER_SNAP ? 1 : Math.max(RIDER_EASE, RIDER_SNAP / Math.sqrt(far));
-      // The simulation scales velocity by VELOCITY_KEEP before it moves the node.
-      rider.vx = (dx * step) / VELOCITY_KEEP;
-      rider.vy = (dy * step) / VELOCITY_KEEP;
+      rider.x! += dx * step;
+      rider.y! += dy * step;
+      rider.vx = rider.vy = 0;
     }
   }
 }

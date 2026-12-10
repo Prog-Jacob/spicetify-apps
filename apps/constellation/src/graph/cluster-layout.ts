@@ -24,71 +24,102 @@ export type ClusterPlan = {
   springs: Spring[];
 };
 
+let planStamp = 0;
+
+// Either end may be a node from an earlier pass or a lookup that knows more nodes than this one:
+// the stamp says which of them take part.
 const resolve = (
   end: RenderLink['source'],
-  byId: Map<string, RenderNode>,
-): RenderNode | undefined => byId.get(typeof end === 'object' ? end.id : String(end));
+  byId: ReadonlyMap<string, RenderNode> | null,
+  stamp: number,
+): RenderNode | undefined => {
+  const node = typeof end === 'object' ? end : byId?.get(String(end));
+  return node?.plan === stamp ? node : undefined;
+};
+
+const KIND_USER = 1;
+const KIND_PLAYLIST = 2;
+
+/** The graph as plain numbers: what the plan is computed from, here or in a worker. */
+export type PlanInput = {
+  count: number;
+  wired: number;
+  gap: number;
+  rank: Uint8Array;
+  kind: Uint8Array;
+  radius: Float64Array;
+  owner: Int32Array;
+  from: Int32Array;
+  to: Int32Array;
+  constants: {
+    goldenAngle: number;
+    slotSlack: number;
+    anchorRank: number;
+    profilePadding: number;
+    user: number;
+    playlist: number;
+  };
+};
+
+export type PlanOutput = {
+  home: Int32Array;
+  disc: Float64Array;
+  slotX: Float64Array;
+  slotY: Float64Array;
+  riderCount: Int32Array;
+  /** Riders bubble by bubble, largest first within each. */
+  riders: Int32Array;
+  springFrom: Int32Array;
+  springTo: Int32Array;
+  springWeight: Int32Array;
+};
 
 /**
  * Sorts every node into one bubble. Profile media stays with its owner, while tracks that belong
  * to a playlist generally keep their playlist bubble. Only anchors are simulated.
+ *
+ * Self-contained on purpose: it is sent to a worker as source text, so it may not refer to
+ * anything outside its own body.
  */
-export const planClusters = (
-  nodes: RenderNode[],
-  links: RenderLink[],
-  radiusOf: (node: RenderNode) => number,
-  gap: number,
-): ClusterPlan => {
-  const count = nodes.length;
-  const byId = new Map<string, RenderNode>();
-  const rank = new Uint8Array(count);
-  const near: number[][] = new Array<number[]>(count);
-  nodes.forEach((node, index) => {
-    node.index = index;
-    node.hub = undefined;
-    node.discRadius = node.type === 'user' ? radiusOf(node) + PROFILE_BUBBLE_PADDING : 0;
-    rank[index] = RANK[node.type];
-    near[index] = [];
-    byId.set(node.id, node);
-  });
-
-  const wired: RenderLink[] = [];
-  for (const link of links) {
-    const source = resolve(link.source, byId);
-    const target = resolve(link.target, byId);
-    if (!source || !target || source === target) continue;
-    link.source = source;
-    link.target = target;
-    near[source.index!].push(target.index!);
-    near[target.index!].push(source.index!);
-    wired.push(link);
+export function computePlan(input: PlanInput): PlanOutput {
+  const { count, wired, gap, rank, kind, radius, owner, from, to, constants } = input;
+  const degree = new Int32Array(count);
+  for (let k = 0; k < wired; k += 1) {
+    degree[from[k]] += 1;
+    degree[to[k]] += 1;
+  }
+  // Neighbours in flat arrays: `adj[start[i]]` to `adj[start[i + 1]]`, in link order.
+  const start = new Int32Array(count + 1);
+  for (let i = 0; i < count; i += 1) start[i + 1] = start[i] + degree[i];
+  const adj = new Int32Array(start[count]);
+  const fill = start.slice(0, count);
+  for (let k = 0; k < wired; k += 1) {
+    adj[fill[from[k]]++] = to[k];
+    adj[fill[to[k]]++] = from[k];
   }
 
   const home = new Int32Array(count).fill(-1);
   const members = new Int32Array(count);
   for (let i = 0; i < count; i += 1) {
     let best = -1;
-    for (const j of near[i]) {
+    for (let k = start[i]; k < start[i + 1]; k += 1) {
+      const j = adj[k];
       if (rank[j] <= rank[i]) continue;
       const better =
         best < 0 ||
         rank[j] > rank[best] ||
         (rank[j] === rank[best] &&
-          (near[j].length < near[best].length ||
-            (near[j].length === near[best].length && j < best)));
+          (degree[j] < degree[best] || (degree[j] === degree[best] && j < best)));
       if (better) best = j;
     }
     home[i] = best;
   }
-  const owners = nodes.map((node) =>
-    node.profileUri ? (byId.get(node.profileUri)?.index ?? -1) : -1,
-  );
   for (let i = 0; i < count; i += 1) {
-    if (owners[i] >= 0) home[i] = owners[i];
+    if (owner[i] >= 0) home[i] = owner[i];
     const anchor = home[i];
     if (anchor < 0) continue;
     // An album's tracks move with it unless a playlist already gives that track its own home.
-    if (nodes[anchor].type !== 'playlist' && owners[anchor] >= 0) home[i] = owners[anchor];
+    if (kind[anchor] !== constants.playlist && owner[anchor] >= 0) home[i] = owner[anchor];
     members[home[i]] += 1;
   }
   // Whoever others ride with keeps a bubble of its own instead of riding along itself.
@@ -98,13 +129,14 @@ export const planClusters = (
     home[i] = -1;
   }
   const bubbleOf = (i: number): number =>
-    home[i] >= 0 ? home[i] : members[i] || rank[i] === ANCHOR_RANK ? i : -1;
+    home[i] >= 0 ? home[i] : members[i] || rank[i] === constants.anchorRank ? i : -1;
+  const votes = new Map<number, number>();
   for (let i = 0; i < count; i += 1) {
-    if (home[i] >= 0 || members[i] || rank[i] === ANCHOR_RANK) continue;
-    const votes = new Map<number, number>();
+    if (home[i] >= 0 || members[i] || rank[i] === constants.anchorRank) continue;
+    votes.clear();
     let best = -1;
-    for (const j of near[i]) {
-      const bubble = bubbleOf(j);
+    for (let k = start[i]; k < start[i + 1]; k += 1) {
+      const bubble = bubbleOf(adj[k]);
       if (bubble < 0 || bubble === i) continue;
       const tally = (votes.get(bubble) ?? 0) + 1;
       votes.set(bubble, tally);
@@ -115,57 +147,238 @@ export const planClusters = (
     if (best >= 0) members[best] += 1;
   }
 
-  const groups = new Map<RenderNode, RenderNode[]>();
-  const core: RenderNode[] = [];
-  const riders: RenderNode[] = [];
-  nodes.forEach((node, index) => {
-    if (home[index] < 0) return void core.push(node);
-    const hub = nodes[home[index]];
-    node.hub = hub;
-    riders.push(node);
-    const group = groups.get(hub);
-    if (group) group.push(node);
-    else groups.set(hub, [node]);
-  });
+  // Groups in the order their first rider appears, each rider in index order to begin with.
+  const groupOf = new Int32Array(count).fill(-1);
+  const hubs: number[] = [];
+  const groupSize: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const hub = home[i];
+    if (hub < 0) continue;
+    if (groupOf[hub] < 0) {
+      groupOf[hub] = hubs.length;
+      hubs.push(hub);
+      groupSize.push(0);
+    }
+    groupSize[groupOf[hub]] += 1;
+  }
+  const groupStart = new Int32Array(hubs.length + 1);
+  for (let g = 0; g < hubs.length; g += 1) groupStart[g + 1] = groupStart[g] + groupSize[g];
+  const riders = new Int32Array(groupStart[hubs.length]);
+  const cursor = groupStart.slice(0, hubs.length);
+  for (let i = 0; i < count; i += 1) if (home[i] >= 0) riders[cursor[groupOf[home[i]]]++] = i;
 
-  for (const [hub, group] of groups) {
+  const disc = new Float64Array(count);
+  for (let i = 0; i < count; i += 1)
+    if (kind[i] === constants.user) disc[i] = radius[i] + constants.profilePadding;
+  const slotX = new Float64Array(count);
+  const slotY = new Float64Array(count);
+  const riderCount = new Int32Array(count);
+  for (let g = 0; g < hubs.length; g += 1) {
+    const hub = hubs[g];
+    const group = riders.subarray(groupStart[g], groupStart[g + 1]);
     // Largest first, so the few albums and artists of a bubble sit around its anchor.
-    group.sort((a, b) => radiusOf(b) - radiusOf(a) || a.index! - b.index!);
+    group.sort((a, b) => radius[b] - radius[a] || a - b);
+    riderCount[hub] = group.length;
     // Vogel's spiral by area: each rider takes the room of its own pitch, out to an even rim.
-    const first = radiusOf(hub) + radiusOf(group[0]) + gap;
-    let before = radiusOf(group[0]);
+    const first = radius[hub] + radius[group[0]] + gap;
+    let before = radius[group[0]];
     let area = Math.PI * first * first;
     let rim = 0;
-    group.forEach((rider, k) => {
-      const radius = radiusOf(rider);
-      const pitch = (2 * radius + gap) * SLOT_SLACK;
+    for (let k = 0; k < group.length; k += 1) {
+      const own = radius[group[k]];
+      const pitch = (2 * own + gap) * constants.slotSlack;
       // Where the riders get smaller, the ring before them still needs its full width.
-      if (radius < before) area += 2 * Math.sqrt(Math.PI * area) * (before - radius);
-      before = radius;
+      if (own < before) area += 2 * Math.sqrt(Math.PI * area) * (before - own);
+      before = own;
       const at = Math.sqrt(area / Math.PI);
-      rider.slotX = at * Math.cos(k * GOLDEN_ANGLE);
-      rider.slotY = at * Math.sin(k * GOLDEN_ANGLE);
+      slotX[group[k]] = at * Math.cos(k * constants.goldenAngle);
+      slotY[group[k]] = at * Math.sin(k * constants.goldenAngle);
       area += pitch * pitch;
-      rim = Math.max(rim, at + radius);
-    });
-    hub.discRadius = Math.max(hub.discRadius ?? 0, rim);
+      rim = Math.max(rim, at + own);
+    }
+    disc[hub] = Math.max(disc[hub], rim);
   }
 
-  const pulls = new Map<number, Spring>();
-  for (const link of wired) {
-    const source = link.source as RenderNode;
-    const target = link.target as RenderNode;
-    const a = bubbleOf(source.index!);
-    const b = bubbleOf(target.index!);
-    const from = a < 0 ? source.index! : a;
-    const to = b < 0 ? target.index! : b;
-    if (from === to) continue;
-    const key = Math.min(from, to) * count + Math.max(from, to);
-    const spring = pulls.get(key);
-    if (spring) spring.weight += 1;
-    else pulls.set(key, { source: nodes[from], target: nodes[to], weight: 1 });
+  // Every link between two bubbles, folded into one pull between their anchors.
+  const pulls = new Map<number, number>();
+  const pullFrom: number[] = [];
+  const pullTo: number[] = [];
+  const pullWeight: number[] = [];
+  for (let k = 0; k < wired; k += 1) {
+    const a = bubbleOf(from[k]);
+    const b = bubbleOf(to[k]);
+    const source = a < 0 ? from[k] : a;
+    const target = b < 0 ? to[k] : b;
+    if (source === target) continue;
+    const key = Math.min(source, target) * count + Math.max(source, target);
+    const known = pulls.get(key);
+    if (known !== undefined) {
+      pullWeight[known] += 1;
+      continue;
+    }
+    pulls.set(key, pullFrom.length);
+    pullFrom.push(source);
+    pullTo.push(target);
+    pullWeight.push(1);
   }
-  return { core, riders, springs: [...pulls.values()] };
+  return {
+    home,
+    disc,
+    slotX,
+    slotY,
+    riderCount,
+    riders,
+    springFrom: Int32Array.from(pullFrom),
+    springTo: Int32Array.from(pullTo),
+    springWeight: Int32Array.from(pullWeight),
+  };
+}
+
+/**
+ * Numbers the nodes and resolves the links; also what keeps the links pointing at nodes.
+ * `known` may hold more nodes than `nodes`, and saves building a lookup of its own.
+ */
+export const preparePlan = (
+  nodes: RenderNode[],
+  links: RenderLink[],
+  radiusOf: (node: RenderNode) => number,
+  gap: number,
+  known?: ReadonlyMap<string, RenderNode>,
+): PlanInput => {
+  const count = nodes.length;
+  const stamp = ++planStamp;
+  const rank = new Uint8Array(count);
+  const kind = new Uint8Array(count);
+  const radius = new Float64Array(count);
+  const owner = new Int32Array(count).fill(-1);
+  // Links that still name their ends need a lookup; kept link objects point at their nodes.
+  let byId: ReadonlyMap<string, RenderNode> | null = known ?? null;
+  const lookup = () => (byId ??= new Map(nodes.map((node) => [node.id, node])));
+  // A home is always a profile, so only profiles need to be found by address.
+  const profiles = new Map<string, number>();
+  nodes.forEach((node, index) => {
+    node.index = index;
+    node.plan = stamp;
+    rank[index] = RANK[node.type];
+    kind[index] = node.type === 'user' ? KIND_USER : node.type === 'playlist' ? KIND_PLAYLIST : 0;
+    radius[index] = radiusOf(node);
+    if (node.type === 'user') profiles.set(node.id, index);
+  });
+  nodes.forEach((node, index) => {
+    if (node.profileUri) owner[index] = profiles.get(node.profileUri) ?? -1;
+  });
+
+  const from = new Int32Array(links.length);
+  const to = new Int32Array(links.length);
+  let wired = 0;
+  for (const link of links) {
+    const source = resolve(link.source, typeof link.source === 'object' ? null : lookup(), stamp);
+    const target = resolve(link.target, typeof link.target === 'object' ? null : lookup(), stamp);
+    if (!source || !target || source === target) continue;
+    link.source = source;
+    link.target = target;
+    from[wired] = source.index!;
+    to[wired] = target.index!;
+    wired += 1;
+  }
+  return {
+    count,
+    wired,
+    gap,
+    rank,
+    kind,
+    radius,
+    owner,
+    from,
+    to,
+    constants: {
+      goldenAngle: GOLDEN_ANGLE,
+      slotSlack: SLOT_SLACK,
+      anchorRank: ANCHOR_RANK,
+      profilePadding: PROFILE_BUBBLE_PADDING,
+      user: KIND_USER,
+      playlist: KIND_PLAYLIST,
+    },
+  };
+};
+
+/** Writes a computed plan onto the nodes it was computed for. */
+export const applyPlan = (nodes: RenderNode[], out: PlanOutput): ClusterPlan => {
+  const core: RenderNode[] = [];
+  nodes.forEach((node, i) => {
+    const hub = out.home[i];
+    node.hub = hub >= 0 ? nodes[hub] : undefined;
+    node.discRadius = out.disc[i];
+    node.riderCount = out.riderCount[i];
+    if (hub < 0) core.push(node);
+    else {
+      node.slotX = out.slotX[i];
+      node.slotY = out.slotY[i];
+    }
+  });
+  const riders = Array.from(out.riders, (i) => nodes[i]);
+  const springs: Spring[] = Array.from(out.springFrom, (from, k) => ({
+    source: nodes[from],
+    target: nodes[out.springTo[k]],
+    weight: out.springWeight[k],
+  }));
+  return { core, riders, springs };
+};
+
+/** The whole plan in one go, on this thread. */
+export const planClusters = (
+  nodes: RenderNode[],
+  links: RenderLink[],
+  radiusOf: (node: RenderNode) => number,
+  gap: number,
+): ClusterPlan => applyPlan(nodes, computePlan(preparePlan(nodes, links, radiusOf, gap)));
+
+let worker: Worker | null | undefined;
+let jobs = 0;
+const waiting = new Map<number, (out: PlanOutput | null) => void>();
+
+// Built from computePlan's own source, so the bundle needs no separate worker file.
+const planWorker = (): Worker | null => {
+  if (worker !== undefined) return worker;
+  try {
+    const source = `const computePlan = ${computePlan.toString()};
+self.onmessage = ({ data }) => {
+  const out = computePlan(data.input);
+  const buffers = Object.values(out).filter((part) => ArrayBuffer.isView(part)).map((part) => part.buffer);
+  self.postMessage({ id: data.id, out }, buffers);
+};`;
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    worker = new Worker(url);
+    worker.onmessage = ({ data }: MessageEvent<{ id: number; out: PlanOutput }>) => {
+      waiting.get(data.id)?.(data.out);
+      waiting.delete(data.id);
+    };
+    worker.onerror = () => {
+      // A worker that failed once is not trusted again: from now on everything is computed here.
+      worker?.terminate();
+      worker = null;
+      for (const finish of waiting.values()) finish(null);
+      waiting.clear();
+    };
+  } catch {
+    worker = null;
+  }
+  return worker;
+};
+
+/**
+ * `computePlan` on a worker, so regrouping a large library does not freeze the view. The input
+ * is copied, not moved, so it is still here when the worker fails and the plan is made here.
+ */
+export const computePlanAsync = async (input: PlanInput): Promise<PlanOutput> => {
+  const thread = typeof Worker === 'undefined' ? null : planWorker();
+  if (!thread) return computePlan(input);
+  const id = ++jobs;
+  const out = await new Promise<PlanOutput | null>((resolve) => {
+    waiting.set(id, resolve);
+    thread.postMessage({ id, input });
+  });
+  return out ?? computePlan(input);
 };
 
 /** How far a node's own footprint reaches: its disc of riders, or just itself. */

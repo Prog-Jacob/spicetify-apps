@@ -66,7 +66,7 @@ test('holds decoded pictures until their upload and drains them across frames', 
   }
   while (pending.length) pending.shift()!();
   await nextTurn();
-  while (atlas.flush()) {
+  while (atlas.flush().length) {
     await nextTurn();
     while (pending.length) pending.shift()!();
     await nextTurn();

@@ -6,8 +6,8 @@ const LOADS_AT_ONCE = 24;
 const QUEUE_MAX = 192;
 const WRITES_PER_FRAME = 64;
 const WAITING_MAX = 256;
-// A cover this many frames out of view may give its cell to one that is on screen.
-const STALE_FRAMES = 2;
+// A cover on screen is touched only every few frames, so it stays safe from eviction for longer.
+const STALE_FRAMES = 16;
 const EVICT_BATCH = 256;
 
 /**
@@ -45,6 +45,9 @@ export class CoverAtlas {
       this.scratch.push(ctx);
     }
   }
+
+  // Covers evicted since the last flush: the nodes showing them must let go of their cell.
+  private dropped: string[] = [];
 
   cellOf(url: string): number {
     return this.cells.get(url) ?? -1;
@@ -99,12 +102,13 @@ export class CoverAtlas {
   }
 
   /** Once per frame: moves loaded covers into the atlas. True when any node's cell changed. */
-  flush(): boolean {
+  /** Once per frame: moves loaded covers into the atlas. Returns the covers placed or dropped. */
+  flush(): string[] {
     this.frame += 1;
-    let changed = false;
+    const changed = this.dropped;
+    this.dropped = [];
     for (let n = 0; n < WRITES_PER_FRAME && this.waiting.length; n += 1) {
       if (!this.free.length && !this.evict()) break;
-      changed = true;
       const cell = this.free.pop()!;
       const { url, image } = this.waiting.shift()!;
       this.layer.writeCover(cell, this.shrink(image));
@@ -112,9 +116,10 @@ export class CoverAtlas {
       this.urls[cell] = url;
       this.seen[cell] = this.frame;
       this.asked.delete(url);
+      changed.push(url);
     }
     this.pump();
-    if (changed && this.waiting.length) this.onLoaded();
+    if (changed.length && this.waiting.length) this.onLoaded();
     return changed;
   }
 
@@ -126,6 +131,7 @@ export class CoverAtlas {
       this.cells.delete(url);
       this.urls[cell] = undefined;
       this.free.push(cell);
+      this.dropped.push(url);
     }
     return this.free.length > 0;
   }
