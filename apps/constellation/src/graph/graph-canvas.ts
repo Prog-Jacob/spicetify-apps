@@ -116,6 +116,17 @@ const FLAG_MARKED = 4;
 const FLAG_HOVER = 8;
 // Nodes the 2D layer decorates at any size.
 const FLAG_SPECIAL = FLAG_ACTIVE | FLAG_MARKED | FLAG_HOVER;
+// Connected to the focus: named and drawn at any zoom while the focus lasts.
+const FLAG_NEAR = 16;
+// At most this many connections of a focus get a name, people first and tracks last.
+const NEAR_MAX = 240;
+const NEAR_ORDER: Record<NodeType, number> = {
+  user: 0,
+  playlist: 1,
+  artist: 2,
+  album: 2,
+  track: 3,
+};
 
 /** Everything the canvas reads at event time, refreshed by the view on every commit. */
 export type LiveProps = {
@@ -207,6 +218,7 @@ export class GraphCanvas {
   private riderAlpha = 1;
   // The widest bubble, so the GPU layer knows whether any of them can show its contents far out.
   private largestDisc = 0;
+  private nearIdx: number[] = [];
   private ridersPlaced = false;
   private fadeUntil = 0;
   private queuedData: { nodes: RenderNode[]; links: RenderLink[]; fresh: boolean } | null = null;
@@ -710,10 +722,12 @@ export class GraphCanvas {
       !this.branch.has(node.uri) &&
       !live.friendHighlight?.music.has(node.uri) &&
       !focusSet!.has(node.uri);
+    const near = focusUri !== null && !dimmed && !active && !hovered;
     return (
       (dimmed ? FLAG_DIM : 0) |
       (active ? FLAG_ACTIVE : 0) |
       (hovered ? FLAG_HOVER : 0) |
+      (near ? FLAG_NEAR : 0) |
       (live.marked.has(node.uri) ? FLAG_MARKED : 0)
     );
   }
@@ -768,6 +782,7 @@ export class GraphCanvas {
     let largest = 0;
     for (const hub of bubbles) largest = Math.max(largest, hub.discRadius ?? 0);
     this.largestDisc = largest;
+    this.collectNear();
     if (this.riderMax.length < coreCount) this.riderMax = new Float32Array(coreCount + 256);
     for (let c = 0; c < coreCount; c += 1) {
       let largest = 0;
@@ -830,6 +845,7 @@ export class GraphCanvas {
     let changed = false;
     for (let i = 0; i < nodes.length; i += 1) changed = this.restyleFlags(i) || changed;
     if (changed) gl?.commitCovers();
+    this.collectNear();
     const hot = this.hotUri;
     const before = this.litHot;
     this.litHot = hot;
@@ -846,6 +862,21 @@ export class GraphCanvas {
         this.styleLinkAt(i, colors);
     }
     gl.commitLinkStyles();
+  }
+
+  // The connections of the focus that get a name, looked up once per focus instead of per frame.
+  private collectNear(): void {
+    const { focusSet, nodes, flags } = this;
+    // In buckets rather than sorted: a profile can be connected to tens of thousands of tracks.
+    const buckets: number[][] = [[], [], [], []];
+    for (const uri of focusSet ?? []) {
+      const node = this.renderNodes.get(uri);
+      const i = node?.slot;
+      if (i === undefined || nodes[i] !== node || !(flags[i] & FLAG_NEAR)) continue;
+      const bucket = buckets[NEAR_ORDER[node.type]];
+      if (bucket.length < NEAR_MAX) bucket.push(i);
+    }
+    this.nearIdx = buckets.flat().slice(0, NEAR_MAX);
   }
 
   private restyleHover(): void {
@@ -968,7 +999,8 @@ export class GraphCanvas {
     const pixelRatio = surface.width / (surface.clientWidth || surface.width);
     // Only worth drawing the contents for while some bubble is large enough to show a sample.
     const fill = this.riderAlpha < 1 && this.largestDisc * a > FILL_FROM_PX * pixelRatio;
-    const riders = this.riderAlpha > 0 || fill;
+    const focus = this.focusUri !== null ? this.dimMix : 0;
+    const riders = this.riderAlpha > 0 || fill || focus > 0;
     if (this.placesStale || (riders && !this.ridersPlaced)) {
       // Far out only the bubbles move on screen; their contents are written once they show.
       const limit = riders ? Infinity : this.coreCount;
@@ -990,6 +1022,7 @@ export class GraphCanvas {
       fillFrom: FILL_FROM_PX * pixelRatio,
       fillTo: FILL_TO_PX * pixelRatio,
       fillSpacing: FILL_SPACING_PX * pixelRatio,
+      focus,
       scale: a,
       x: e,
       y: f,
@@ -1069,6 +1102,8 @@ export class GraphCanvas {
     }
     // Selected, marked or pinned contents are decorated even when their bubble is a dot.
     for (const i of this.specialIdx) if (i < nodes.length) this.paintOne(ctx, i, stamp);
+    // What the focus is connected to is named even where it is too small to see otherwise.
+    for (const i of this.nearIdx) if (i < nodes.length) this.paintOne(ctx, i, stamp);
 
     this.requestMissingArtwork();
     this.paintLabels(ctx, scale);
@@ -1106,10 +1141,11 @@ export class GraphCanvas {
         this.missingArtwork.push(node.uri);
       }
     }
+    const near = (flag & FLAG_NEAR) !== 0;
     // Nearly every node of a wide view leaves here: the GPU layer has drawn all there is.
-    if (gl && !special && px < DETAIL_FROM_PX) return;
+    if (gl && !special && !near && px < DETAIL_FROM_PX) return;
 
-    if (px >= LABEL_MIN_SCREEN_RADIUS || special) labels.push(i);
+    if (px >= LABEL_MIN_SCREEN_RADIUS || special || near) labels.push(i);
     const handed = handover[i] < 0 || (handover[i] > 0 && px >= handover[i]);
     // Up close the atlas thumbnail turns soft, so a full-size cover goes on top.
     const closeUp = px >= CLOSE_UP_PX && (handed || (cells[i] >= 0 && !(flag & FLAG_DIM)));
@@ -1221,7 +1257,9 @@ export class GraphCanvas {
   private paintLabels(ctx: CanvasRenderingContext2D, scale: number): void {
     const { nodes, flags, radii, labels, labelCells, live, paint } = this;
     if (!labels.length) return;
-    const rank = (i: number) => (flags[i] & FLAG_SPECIAL ? 1e6 : 0) + radii[i];
+    const rank = (i: number) =>
+      (flags[i] & FLAG_SPECIAL ? 1e6 : flags[i] & FLAG_NEAR ? 5e5 - NEAR_ORDER[nodes[i].type] : 0) +
+      radii[i];
     labels.sort((a, b) => rank(b) - rank(a) || a - b);
     labelCells.clear();
     let painted = 0;
@@ -1244,7 +1282,9 @@ export class GraphCanvas {
         labelCells.add(column + (row + 1) * 65536);
       }
       const dimmed = (flags[i] & FLAG_DIM) !== 0 && !(flags[i] & FLAG_MARKED);
-      ctx.globalAlpha = dimmed ? paint.dimAlpha : 1;
+      // A name shown only because of the focus comes and goes with it.
+      const onlyNear = (flags[i] & FLAG_NEAR) !== 0 && radii[i] * scale < LABEL_MIN_SCREEN_RADIUS;
+      ctx.globalAlpha = dimmed ? paint.dimAlpha : onlyNear ? this.dimMix : 1;
       paintLabel(node, ctx, scale, r, live.palette);
       if (++painted >= MAX_LABELS) break;
     }

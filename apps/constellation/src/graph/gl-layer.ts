@@ -54,6 +54,8 @@ uniform float riderAlpha;
 // x: 1 while far-out bubbles keep a sample of their contents; y, z: bubble radius on screen where
 // the sample starts and where it is complete; w: spacing of the sampled dots on screen.
 uniform vec4 fill;
+// How far a focus has faded in: what it is connected to shows at any zoom.
+uniform float focus;
 uniform highp sampler2D positions;
 out vec2 offset;
 out float reach;
@@ -74,8 +76,9 @@ void main() {
     // As many as fit at that spacing: a bubble with few contents shows all of them.
     float share = min(1.0, pow(spread * view.x / fill.w, 2.0));
     float kept = share > 0.0 ? clamp((share - seed) / (share * 0.35), 0.0, 1.0) : 0.0;
-    sampled = large * kept * (1.0 - riderAlpha);
-    shade *= max(riderAlpha, large * kept);
+    float shown = max(large * kept, dimmed < 0.5 ? focus : 0.0);
+    sampled = shown * (1.0 - riderAlpha);
+    shade *= max(riderAlpha, shown);
   }
   // A negative handover leaves the node to the 2D layer at any size, a positive one from there.
   if (slot < 0.0 || color.a == 0.0 || shade <= 0.0 || handover < 0.0 || (handover > 0.0 && px >= handover * pixelRatio)) {
@@ -161,7 +164,8 @@ void main() {
   gl_Position = vec4(at.x / size.x * 2.0 - 1.0, 1.0 - at.y / size.y * 2.0, 0.0, 1.0);
   // A negative width marks a link that must stay at full strength however long it is.
   float keep = width < 0.0 ? 1.0 : clamp(fade.x * view.x / max(span, 1e-6), fade.y, 1.0);
-  if (float(gl_InstanceID) >= riderFrom) keep *= riderAlpha;
+  // A lit link belongs to the focus and stays at any zoom, like what it leads to.
+  if (float(gl_InstanceID) >= riderFrom && width >= 0.0) keep *= riderAlpha;
   // A link fainter than this, or shorter than a pixel, cannot be seen: it is dropped before it
   // reaches the rasterizer, where the long faint ones across a big library cost the most.
   if (keep * color.a < ${LINK_CULL_ALPHA.toFixed(3)} || span < 0.75) {
@@ -339,6 +343,8 @@ export type DrawOptions = {
   fillTo: number;
   /** Spacing of the sampled dots on screen, in device pixels. */
   fillSpacing: number;
+  /** How far a focus has faded in, 0 without one: its connections then show at any zoom. */
+  focus: number;
 };
 
 /** One instanced set of discs: where they are, and how each one looks. */
@@ -746,7 +752,7 @@ export class GlLayer {
     const discs = (set: Discs, rim: number, minDot: number, riders: boolean) => {
       // Without their contents only the bubbles' anchors at the front are drawn at all.
       const count =
-        riders || options.riderAlpha > 0 || options.fill
+        riders || options.riderAlpha > 0 || options.fill || options.focus > 0
           ? set.count
           : Math.min(set.count, options.riderFrom);
       if (!count) return;
@@ -755,6 +761,7 @@ export class GlLayer {
       gl.uniform1f(this.uniform(discProgram, 'dimAlpha'), riders ? 1 : options.dimAlpha);
       gl.uniform1f(this.uniform(discProgram, 'riderFrom'), riders ? 1e9 : options.riderFrom);
       gl.uniform1f(this.uniform(discProgram, 'riderAlpha'), options.riderAlpha);
+      gl.uniform1f(this.uniform(discProgram, 'focus'), riders ? 0 : options.focus);
       gl.uniform4f(
         this.uniform(discProgram, 'fill'),
         options.fill ? 1 : 0,
@@ -777,7 +784,7 @@ export class GlLayer {
     // Backdrops are bubbles, never contents: the flag keeps them clear of the rider fade.
     discs(this.backdrops, options.backdropRim, 0, true);
     const linkCount =
-      options.riderAlpha > 0
+      options.riderAlpha > 0 || options.focus > 0
         ? this.links.length
         : Math.min(this.links.length, options.linkRiderFrom);
     if (linkCount) {
