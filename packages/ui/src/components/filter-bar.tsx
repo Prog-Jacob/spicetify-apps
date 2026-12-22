@@ -13,17 +13,17 @@ type FilterBarProps = {
 };
 
 export const FilterBar = ({ value, total, filtered, onChange, className }: FilterBarProps) => (
-  <div className={cn('flex items-center gap-3', className)}>
+  <div className={cn('tw:flex tw:items-center tw:gap-3', className)}>
     <SearchField
       value={value}
       onChange={onChange}
       placeholder={t('filter.placeholder')}
-      className="flex-1"
+      className="tw:flex-1"
     />
     <TextComponent
       variant="minuet"
       semanticColor="textSubdued"
-      className="shrink-0 tabular-nums"
+      className="tw:shrink-0 tw:tabular-nums"
       aria-live="polite"
     >
       {t('filter.showing', { filtered, total })}

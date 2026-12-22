@@ -1,4 +1,5 @@
 import { bfs } from './traverse';
+import { pushTo } from '@shared/lib';
 import type { MusicGraph } from './music-graph';
 
 type Frame = { uri: string; parent: string | null; neighbors: string[]; next: number };
@@ -74,20 +75,10 @@ export const blockCutTree = (graph: MusicGraph): BlockCutTree => {
   const blocks = findBlocks(graph);
   const memberships = new Map<string, number[]>();
   blocks.forEach((members, index) => {
-    for (const uri of members) {
-      const seen = memberships.get(uri);
-      if (seen) seen.push(index);
-      else memberships.set(uri, [index]);
-    }
+    for (const uri of members) pushTo(memberships, uri, index);
   });
 
   const adjacent = new Map<string, string[]>();
-  const join = (from: string, to: string): void => {
-    const list = adjacent.get(from);
-    if (list) list.push(to);
-    else adjacent.set(from, [to]);
-  };
-
   const nodeOf = new Map<string, string>();
   for (const [uri, indices] of memberships) {
     if (indices.length === 1) {
@@ -97,8 +88,8 @@ export const blockCutTree = (graph: MusicGraph): BlockCutTree => {
     const cut = `${CUT}${uri}`;
     nodeOf.set(uri, cut);
     for (const index of indices) {
-      join(cut, `${BLOCK}${index}`);
-      join(`${BLOCK}${index}`, cut);
+      pushTo(adjacent, cut, `${BLOCK}${index}`);
+      pushTo(adjacent, `${BLOCK}${index}`, cut);
     }
   }
   return { blocks, adjacent, nodeOf };

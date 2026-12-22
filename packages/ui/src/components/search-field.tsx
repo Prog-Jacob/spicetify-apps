@@ -13,8 +13,8 @@ type SearchFieldProps = Omit<React.ComponentProps<typeof Input>, 'value' | 'onCh
 
 export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
   ({ value, onChange, onClear, placeholder, className, ...rest }, ref) => (
-    <div className={cn('relative flex min-w-0', className)}>
-      <span className="pointer-events-none absolute inset-y-0 start-2.5 flex items-center text-spice-subtext">
+    <div className={cn('tw:relative tw:flex tw:min-w-0', className)}>
+      <span className="tw:pointer-events-none tw:absolute tw:inset-y-0 tw:start-2.5 tw:flex tw:items-center tw:text-spice-subtext">
         <SpicetifyIcon icon="search" size={14} />
       </span>
       <Input
@@ -24,7 +24,7 @@ export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="px-8"
+        className="tw:px-8"
         {...rest}
       />
       {value && (
@@ -33,7 +33,7 @@ export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
           onClick={onClear ?? (() => onChange(''))}
           aria-label={t('filter.clear')}
           className={cn(
-            'absolute inset-y-0 end-2 flex items-center rounded-md px-1 text-spice-subtext transition-colors hover:text-spice-text',
+            'tw:absolute tw:inset-y-0 tw:end-1.5 tw:flex tw:w-6 tw:items-center tw:justify-center tw:rounded-md tw:text-spice-subtext tw:transition-colors tw:hover:text-spice-text',
             FOCUS_RING,
           )}
         >

@@ -24,6 +24,16 @@ const write = (key: string, value: string): void => {
 
 const jsonCodec: Codec<unknown> = { parse: JSON.parse, serialize: JSON.stringify };
 
+/** Stores a set of `all`, without the values a later version dropped. */
+export const setCodec = <T extends string>(all: readonly T[]): Codec<Set<T>> => ({
+  parse: (raw) => {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new TypeError('Expected a list');
+    return new Set(all.filter((item) => parsed.includes(item)));
+  },
+  serialize: (set) => JSON.stringify([...set]),
+});
+
 /** `useState` backed by localStorage under `<app>:<key>`; pass a module-level `codec`. */
 export const usePersistentState = <T>(
   key: string,

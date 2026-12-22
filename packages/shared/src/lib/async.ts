@@ -1,18 +1,18 @@
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Runs `fn` over `items` with at most `limit` in flight, stopping early once `signal` aborts. */
+/** Runs `fn` over `items` with at most `limit` in flight, stopping early once `signal` aborts or `fn` gives false. */
 export const mapLimit = async <T>(
   items: readonly T[],
   limit: number,
-  fn: (item: T) => Promise<void>,
+  fn: (item: T) => Promise<void | boolean>,
   { signal, onDone }: { signal?: AbortSignal; onDone?: (done: number) => void } = {},
 ): Promise<void> => {
   let cursor = 0;
   let done = 0;
   const worker = async () => {
     while (cursor < items.length && !signal?.aborted) {
-      await fn(items[cursor++]);
+      if ((await fn(items[cursor++])) === false) cursor = items.length;
       onDone?.(++done);
     }
   };

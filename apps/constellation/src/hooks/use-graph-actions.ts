@@ -14,13 +14,13 @@ export const useGraphActions = ({
   liveSet,
   viewRef,
   removeEntities,
-  restoreEntities,
+  unhide,
 }: {
   graph: MusicGraph;
   liveSet: Set<string>;
   viewRef: RefObject<GraphViewHandle | null>;
   removeEntities: (uris: string[], keep?: ReadonlySet<NodeType>) => string[];
-  restoreEntities: (uris: string[]) => void;
+  unhide: (uris: string[]) => void;
 }) => {
   const [undoable, setUndoable] = useState<string[]>([]);
 
@@ -41,10 +41,10 @@ export const useGraphActions = ({
 
   const restoreOne = useCallback(
     (uri: string) => {
-      restoreEntities([uri]);
+      unhide([uri]);
       setUndoable((prev) => prev.filter((u) => u !== uri));
     },
-    [restoreEntities],
+    [unhide],
   );
 
   useEffect(() => {
@@ -54,9 +54,9 @@ export const useGraphActions = ({
   }, [undoable]);
 
   const undoRemove = useCallback(() => {
-    restoreEntities(undoable);
+    unhide(undoable);
     setUndoable([]);
-  }, [restoreEntities, undoable]);
+  }, [unhide, undoable]);
 
   const exportData = useCallback(() => {
     downloadJson(toSnapshot(graph, liveSet), 'constellation.json');

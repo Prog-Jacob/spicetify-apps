@@ -16,7 +16,7 @@ export const WarningBanner = ({ warnings }: { warnings: string[] }) => {
   return (
     <div
       role="alert"
-      className="flex flex-col gap-1.5 rounded-lg bg-spice-notification-error/10 p-3"
+      className="tw:flex tw:flex-col tw:gap-1.5 tw:rounded-lg tw:bg-spice-notification-error/10 tw:p-3"
     >
       <WarningList warnings={warnings} />
     </div>

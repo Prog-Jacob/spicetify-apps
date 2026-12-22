@@ -19,3 +19,6 @@ export const EDGE_TYPE = {
 } as const;
 
 export const ALL_NODE_TYPES = Object.values(NODE_TYPE);
+
+// The map stays smooth up to about this many items; beyond it, expand one node at a time.
+export const EXPAND_ALL_LIMIT = 100_000;

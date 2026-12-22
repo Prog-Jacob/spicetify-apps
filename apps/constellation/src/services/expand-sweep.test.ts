@@ -1,63 +1,56 @@
-import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { setImmediate as nextTurn } from 'node:timers/promises';
-import { MusicGraph } from '../graph/music-graph';
+import assert from 'node:assert/strict';
 import { expandSweep } from './expand-sweep';
-import type { GraphNode } from '../types/graph';
+import { testLibrary } from './test-library';
+import { EXPAND_ALL_LIMIT } from '../constants';
 
-const playlists = Array.from({ length: 12 }, (_, index): GraphNode => ({
-  uri: `spotify:playlist:${index}`,
-  type: 'playlist',
-  label: `Playlist ${index}`,
-}));
+const ids = Array.from({ length: 10 }, (_, i) => i);
 
-const libraryGraph = () => {
-  const graph = new MusicGraph();
-  for (const playlist of playlists) graph.addNode(playlist);
-  return { graph, expanded: new Set<string>(), images: new Map<string, string>(), rootUri: 'me' };
-};
-
-test('bulk expansion stops filling its eight request slots on a rate limit and keeps started successes', async () => {
-  const library = libraryGraph();
+const sweep = async (nodes: Parameters<typeof testLibrary>[0]) => {
   const requested: string[] = [];
-  let reportLimit!: () => void;
-  let finishOthers!: () => void;
-  const limited = new Promise<void>((resolve) => (reportLimit = resolve));
-  const others = new Promise<void>((resolve) => (finishOthers = resolve));
+  const getPlaylist = async (uri: string) => {
+    requested.push(uri);
+    if (uri.includes('dead')) throw new Error('Not found');
+    const items = [1, 2].map((n) => ({ uri: `spotify:track:${uri}${n}`, name: '' }));
+    return { contents: { items } };
+  };
+  const Request = async (_: unknown, { uri }: { uri: string }) => {
+    requested.push(uri);
+    return { errors: [{ extensions: { status: 429 } }] };
+  };
   Object.assign(globalThis, {
     Spicetify: {
-      Platform: {
-        PlaylistAPI: {
-          getPlaylist: async (uri: string) => {
-            requested.push(uri);
-            if (uri === playlists[0].uri) {
-              await limited;
-              return { error: { status: 429 } };
-            }
-            await others;
-            return { contents: { items: [] } };
-          },
-        },
-      },
+      Platform: { PlaylistAPI: { getPlaylist } },
+      GraphQL: { Definitions: {}, Request },
     },
   });
-  const completions: boolean[] = [];
-  const run = expandSweep(library, playlists, {
-    signal: new AbortController().signal,
-    onProgress: (_done, changed) => completions.push(changed),
-  });
+  const library = testLibrary(nodes, []);
+  const { signal } = new AbortController();
+  const options = { signal, onProgress: () => {} };
+  const result = await expandSweep(library, library.graph.nodes(), options);
+  return { requested, expanded: library.expanded, result };
+};
 
-  try {
-    assert.equal(requested.length, 8);
-    reportLimit();
-    await nextTurn();
-    assert.deepEqual(completions, [false]);
-  } finally {
-    reportLimit();
-    finishOthers();
-    await run;
-  }
-  assert.deepEqual(await run, { rateLimited: true });
-  assert.equal(requested.length, 8);
-  assert.equal(library.expanded.size, 7);
+test('expand all stops once the map is full, or after a run of refused reads, which stay unexpanded', async () => {
+  const playlist = ids.map((id) => `spotify:playlist:${id}`);
+  const track = Array.from(
+    { length: EXPAND_ALL_LIMIT - ids.length - 3 },
+    (_, i) => `spotify:track:old${i}`,
+  );
+  const full = await sweep({ playlist, track });
+  assert.ok(full.requested.length < ids.length, `${full.requested.length} read`);
+  assert.deepEqual([...full.expanded], full.requested);
+  assert.deepEqual(full.result, { failed: 0, stopped: false });
+  const refused = await sweep({ artist: ids.map((id) => `spotify:artist:${id}`) });
+  assert.ok(refused.requested.length < ids.length, `${refused.requested.length} read`);
+  assert.equal(refused.expanded.size, 0);
+  assert.equal(refused.result.stopped, true);
+});
+
+test('playlists that cannot be read do not stop the run, in any number', async () => {
+  const dead = [1, 2, 3].map((id) => `spotify:playlist:dead${id}`);
+  const live = Array.from({ length: 37 }, (_, id) => `spotify:playlist:${id}`);
+  const { expanded, result } = await sweep({ playlist: [...dead, ...live] });
+  assert.deepEqual([...expanded].sort(), live.sort());
+  assert.deepEqual(result, { failed: 3, stopped: false });
 });

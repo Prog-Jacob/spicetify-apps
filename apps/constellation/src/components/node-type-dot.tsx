@@ -1,18 +1,24 @@
 import React from 'react';
 import { cn } from '@shared/lib';
 import type { NodeType } from '../types/graph';
-import { useGraphPalette } from '../hooks/use-graph-palette';
+import { NODE_STYLE } from '../map/node-style';
 
-type Props = { type: NodeType; dim?: boolean; className?: string };
+type Props = { dim?: boolean; className?: string } & ({ type: NodeType } | { color: string });
 
-const NodeTypeDot = ({ type, dim, className }: Props) => {
-  const palette = useGraphPalette();
-  return (
-    <span
-      className={cn('inline-block h-2.5 w-2.5 shrink-0 rounded-full', className)}
-      style={{ backgroundColor: palette.color[type], opacity: dim ? 0.35 : 1 }}
-    />
-  );
+// Read from CSS, so a theme change recolors the dots without a render.
+const typeColor = (type: NodeType) => {
+  const { hue } = NODE_STYLE[type];
+  return hue === 'accent' ? 'var(--spice-button, #1ed760)' : hue;
 };
+
+const NodeTypeDot = ({ dim, className, ...fill }: Props) => (
+  <span
+    className={cn('tw:inline-block tw:h-2 tw:w-2 tw:shrink-0 tw:rounded-full', className)}
+    style={{
+      backgroundColor: 'color' in fill ? fill.color : typeColor(fill.type),
+      opacity: dim ? 0.35 : 1,
+    }}
+  />
+);
 
 export default NodeTypeDot;

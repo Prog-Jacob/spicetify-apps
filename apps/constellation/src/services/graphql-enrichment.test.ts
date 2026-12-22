@@ -9,7 +9,11 @@ test('parseArtistOverview reads related artists and flattens nested discography 
         relatedContent: {
           relatedArtists: {
             items: [
-              { uri: 'spotify:artist:r1', profile: { name: 'Related One' } },
+              {
+                uri: 'spotify:artist:r1',
+                profile: { name: 'Related One' },
+                visuals: { avatarImage: { sources: [{ url: 'spotify:image:r1' }] } },
+              },
               { profile: { name: 'no uri' } }, // dropped
             ],
           },
@@ -25,10 +29,9 @@ test('parseArtistOverview reads related artists and flattens nested discography 
       },
     },
   });
-  assert.deepEqual(
-    enrichment.related.map((r) => r.uri),
-    ['spotify:artist:r1'],
-  );
+  assert.deepEqual(enrichment.related, [
+    { uri: 'spotify:artist:r1', name: 'Related One', image: 'https://i.scdn.co/image/r1' },
+  ]);
   assert.deepEqual(
     enrichment.albums.map((a) => a.uri),
     ['spotify:album:a1', 'spotify:album:a2'],
@@ -62,7 +65,8 @@ test('parseAlbumTracks reads per-track artists from the tracksV2 shape', () => {
 });
 
 test('an unexpected payload yields empty lists rather than throwing', () => {
-  assert.deepEqual(parseArtistOverview({}), { related: [], albums: [] });
-  assert.deepEqual(parseArtistOverview({ data: { artistUnion: {} } }), { related: [], albums: [] });
-  assert.deepEqual(parseAlbumTracks({}), { tracks: [] });
+  const empty = { related: [], albums: [], avatar: undefined };
+  assert.deepEqual(parseArtistOverview({}), empty);
+  assert.deepEqual(parseArtistOverview({ data: { artistUnion: {} } }), empty);
+  assert.deepEqual(parseAlbumTracks({}), { tracks: [], cover: undefined });
 });

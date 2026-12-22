@@ -1,6 +1,7 @@
+import React from 'react';
 import { t } from '../i18n';
-import React, { memo } from 'react';
-import { PHYSICS, type PhysicsParams } from '../graph/force-config';
+import type { usePhysics } from '../hooks/use-physics';
+import { PHYSICS, type PhysicsParams } from '../map/layout/force-config';
 import { ToggleChip, SpicetifyIcon, Slider, ActionButton } from '@ui/components';
 
 const FORMAT: Record<keyof PhysicsParams, (value: number) => string> = {
@@ -12,17 +13,12 @@ const FORMAT: Record<keyof PhysicsParams, (value: number) => string> = {
 
 const KNOBS = Object.keys(FORMAT) as (keyof PhysicsParams)[];
 
-type Props = {
-  params: PhysicsParams;
-  frozen: boolean;
-  isDefault: boolean;
-  onChange: (key: keyof PhysicsParams, value: number) => void;
-  onToggleFrozen: () => void;
-  onReset: () => void;
-};
+type Props = { physics: ReturnType<typeof usePhysics> };
 
-const PhysicsTab = ({ params, frozen, isDefault, onChange, onToggleFrozen, onReset }: Props) => (
-  <div className="flex flex-col gap-3.5">
+const PhysicsTab = ({
+  physics: { params, frozen, isDefault, setParam, toggleFrozen, reset },
+}: Props) => (
+  <div className="tw:flex tw:flex-col tw:gap-3.5">
     {KNOBS.map((key) => (
       <Slider
         key={key}
@@ -32,20 +28,20 @@ const PhysicsTab = ({ params, frozen, isDefault, onChange, onToggleFrozen, onRes
         max={PHYSICS[key].max}
         step={PHYSICS[key].step}
         valueLabel={FORMAT[key](params[key])}
-        onChange={(value) => onChange(key, value)}
+        onChange={(value) => setParam(key, value)}
       />
     ))}
 
-    <div className="flex items-center justify-between gap-2 pt-0.5">
-      <ToggleChip active={frozen} onToggle={onToggleFrozen} variant="outline">
+    <div className="tw:flex tw:items-center tw:justify-between tw:gap-2 tw:pt-0.5">
+      <ToggleChip active={frozen} onToggle={toggleFrozen} variant="outline">
         <SpicetifyIcon icon="pause" size={11} />
         {t('physics.freeze')}
       </ToggleChip>
-      <ActionButton icon="repeat" onClick={onReset} disabled={isDefault}>
+      <ActionButton icon="repeat" onClick={reset} disabled={isDefault} className="tw:h-6.5">
         {t('physics.reset')}
       </ActionButton>
     </div>
   </div>
 );
 
-export default memo(PhysicsTab);
+export default PhysicsTab;

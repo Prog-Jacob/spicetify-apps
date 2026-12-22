@@ -1,72 +1,97 @@
 import { t } from '../i18n';
-import { TypeChip } from './type-filter';
-import { toggleInSet } from '@shared/lib';
-import { SECTION_LABEL } from '@ui/styles';
+import TypeFilter from './type-filter';
+import PanelButton from './panel-button';
+import { cn, toggleInSet } from '@shared/lib';
 import type { NodeType } from '../types/graph';
-import { NODE_LEGEND_ORDER } from '../graph/node-style';
-import React, { useId, useState, useCallback } from 'react';
-import { ActionButton, SpicetifyIcon, ButtonSecondary } from '@ui/components';
+import React, { useId, useState } from 'react';
+import { NODE_LEGEND_ORDER } from '../map/node-style';
+import { SECTION_LABEL, FOCUS_RING_INSET } from '@ui/styles';
+import { Divider, ActionButton, SpicetifyIcon, ButtonSecondary } from '@ui/components';
 
 type Props = {
   types: NodeType[];
-  onRemove: (keep: Set<NodeType>) => void;
+  onRemove: (keep: ReadonlySet<NodeType>) => void;
 };
+
+const NONE_KEPT: ReadonlySet<NodeType> = new Set();
 
 const useRemoveOptions = (types: NodeType[]) => {
   const chipsId = useId();
-  const [open, setOpen] = useState(false);
-  const [kept, setKept] = useState<Set<NodeType>>(() => new Set());
-  const toggleOpen = useCallback(() => {
-    setKept(new Set());
-    setOpen((v) => !v);
-  }, []);
-  const toggleKept = useCallback(
-    (type: NodeType) => setKept((prev) => toggleInSet(prev, type)),
-    [],
-  );
-  const gateable = NODE_LEGEND_ORDER.filter((type) => types.includes(type));
-  return { chipsId, open, kept, gateable, toggleOpen, toggleKept };
+  // Null while closed, so each opening starts with every type removed.
+  const [kept, setKept] = useState<ReadonlySet<NodeType> | null>(null);
+  return {
+    chipsId,
+    open: kept !== null,
+    kept: kept ?? NONE_KEPT,
+    gateable: NODE_LEGEND_ORDER.filter((type) => types.includes(type)),
+    toggleKept: (type: NodeType) => setKept((prev) => toggleInSet(prev ?? NONE_KEPT, type)),
+    toggleProps: {
+      'aria-label': t('selection.removeOptions'),
+      'aria-expanded': kept !== null,
+      'aria-controls': kept ? chipsId : undefined,
+      onClick: () => setKept(kept ? null : NONE_KEPT),
+    },
+  };
 };
 
 type Options = ReturnType<typeof useRemoveOptions>;
 
-const KeepChips = ({ chipsId, gateable, kept, toggleKept }: Options) => (
-  <div id={chipsId} className="flex flex-wrap items-center gap-1.5">
+const KeepChips = ({ chipsId, gateable, kept, toggleKept, wrap }: Options & { wrap?: boolean }) => (
+  <div id={chipsId} className={cn('tw:flex tw:items-center tw:gap-1.5', wrap && 'tw:flex-wrap')}>
     <span className={SECTION_LABEL}>{t('selection.alsoRemove')}</span>
-    {gateable.map((type) => (
-      <TypeChip key={type} type={type} active={!kept.has(type)} onToggle={() => toggleKept(type)} />
-    ))}
+    <TypeFilter types={gateable} isActive={(type) => !kept.has(type)} onToggle={toggleKept} />
   </div>
 );
 
-const toggleProps = ({ open, chipsId, toggleOpen }: Options) => ({
-  'aria-label': t('selection.removeOptions'),
-  'aria-expanded': open,
-  'aria-controls': chipsId,
-  onClick: toggleOpen,
-});
-
 const Chevron = ({ open }: { open: boolean }) => (
-  <SpicetifyIcon icon="chevron-right" size={11} className={open ? '-rotate-90' : 'rotate-90'} />
+  <SpicetifyIcon
+    icon="chevron-right"
+    size={11}
+    className={open ? 'tw:-rotate-90' : 'tw:rotate-90'}
+  />
 );
 
-export const RemoveSplitButton = ({ types, onRemove }: Props) => {
+const SEGMENT = cn(
+  'tw:flex tw:items-center tw:gap-1.5 tw:text-[11px] tw:font-semibold tw:text-spice-subtext tw:transition-colors tw:hover:bg-spice-highlight/25 tw:hover:text-spice-text',
+  FOCUS_RING_INSET,
+);
+
+/** `className` sizes and shapes the control as a whole, split or not. */
+export const RemoveSplitButton = ({
+  types,
+  onRemove,
+  className,
+}: Props & { className: string }) => {
   const options = useRemoveOptions(types);
-  const remove = (className?: string) => (
-    <ActionButton icon="minus" onClick={() => onRemove(options.kept)} className={className}>
-      {t('selection.remove')}
-    </ActionButton>
-  );
-  if (!options.gateable.length) return remove();
+  const remove = () => onRemove(options.kept);
+  if (!options.gateable.length)
+    return (
+      <ActionButton icon="minus" onClick={remove} className={className}>
+        {t('selection.remove')}
+      </ActionButton>
+    );
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="tw:flex tw:items-center tw:gap-2">
       {options.open && <KeepChips {...options} />}
-      <div className="flex items-stretch">
-        {remove('rounded-e-none')}
-        <ActionButton {...toggleProps(options)} className="rounded-s-none border-s-0 px-1.5">
+      <div
+        className={cn(
+          'tw:flex tw:shrink-0 tw:overflow-hidden tw:border tw:border-spice-subtext/25',
+          className,
+        )}
+      >
+        <button type="button" onClick={remove} className={cn(SEGMENT, 'tw:ps-2.5 tw:pe-2')}>
+          <SpicetifyIcon icon="minus" size={11} />
+          {t('selection.remove')}
+        </button>
+        <Divider className="tw:my-1.5 tw:h-auto tw:self-stretch" />
+        <button
+          type="button"
+          {...options.toggleProps}
+          className={cn(SEGMENT, 'tw:w-6 tw:justify-center')}
+        >
           <Chevron open={options.open} />
-        </ActionButton>
+        </button>
       </div>
     </div>
   );
@@ -75,25 +100,23 @@ export const RemoveSplitButton = ({ types, onRemove }: Props) => {
 export const RemoveMenu = ({ types, onRemove }: Props) => {
   const options = useRemoveOptions(types);
   const remove = (
-    <ButtonSecondary
-      buttonSize="sm"
-      iconLeading={() => <SpicetifyIcon icon="minus" size={14} />}
+    <PanelButton
+      icon="minus"
+      label={t('inspector.remove')}
       onClick={() => onRemove(options.kept)}
-    >
-      {t('inspector.remove')}
-    </ButtonSecondary>
+    />
   );
   if (!options.gateable.length) return remove;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
+    <div className="tw:flex tw:flex-col tw:gap-2">
+      <div className="tw:flex tw:items-center tw:gap-1">
         {remove}
-        <ButtonSecondary buttonSize="sm" {...toggleProps(options)}>
+        <ButtonSecondary buttonSize="sm" {...options.toggleProps}>
           <Chevron open={options.open} />
         </ButtonSecondary>
       </div>
-      {options.open && <KeepChips {...options} />}
+      {options.open && <KeepChips {...options} wrap />}
     </div>
   );
 };

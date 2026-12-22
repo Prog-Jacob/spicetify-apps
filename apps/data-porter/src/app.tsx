@@ -30,7 +30,7 @@ const App = () => {
 
   return (
     <ErrorBoundary title={t('error.unexpected')}>
-      <UpdateBanner className="mx-auto -mb-8 w-full max-w-5xl px-6 pt-16" />
+      <UpdateBanner className="tw:mx-auto tw:-mb-8 tw:w-full tw:max-w-5xl tw:px-6 tw:pt-16" />
       <Pages />
     </ErrorBoundary>
   );

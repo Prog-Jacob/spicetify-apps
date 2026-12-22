@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { TILE_GRID } from '@ui/styles';
 import React, { useState } from 'react';
 import { ALL_DATA_TYPES } from '../data-types';
 import ContentPreview from './content-preview';
@@ -51,7 +52,7 @@ const ExportSummary = ({ result, warnings, onDownload, onNewExport }: ExportSumm
       }
     >
       {items.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className={TILE_GRID}>
           {items.map(({ type, label, count, icon }, i) => (
             <SummaryTile
               key={type}
@@ -64,7 +65,7 @@ const ExportSummary = ({ result, warnings, onDownload, onNewExport }: ExportSumm
                 <SpicetifyIcon
                   icon="chevron-right"
                   size={12}
-                  className="ms-auto shrink-0 text-spice-subtext/50 rtl:rotate-180"
+                  className="tw:ms-auto tw:shrink-0 tw:text-spice-subtext/50 tw:rtl:rotate-180"
                 />
               }
             />

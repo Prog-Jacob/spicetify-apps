@@ -8,19 +8,19 @@ type Props = {
   onExportData: () => void;
 };
 
-const itemClass = `flex h-8 items-center px-3 text-xs font-medium text-spice-subtext transition-colors hover:bg-spice-highlight/25 hover:text-spice-text ${FOCUS_RING_INSET}`;
+const itemClass = `tw:flex tw:self-stretch tw:items-center tw:px-3 tw:text-xs tw:font-medium tw:text-spice-subtext tw:transition-colors tw:hover:bg-spice-highlight/25 tw:hover:text-spice-text ${FOCUS_RING_INSET}`;
 
 const GraphExportToolbar = ({ onExportImage, onExportData }: Props) => (
-  <div className={`flex items-center ${PANEL_SURFACE}`}>
-    <span className="flex items-center gap-1.5 ps-3 pe-2 text-spice-subtext">
+  <div className={`tw:flex tw:h-9 tw:shrink-0 tw:items-center tw:overflow-hidden ${PANEL_SURFACE}`}>
+    <span className="tw:flex tw:items-center tw:gap-1.5 tw:ps-3 tw:pe-2 tw:text-spice-subtext">
       <SpicetifyIcon icon="download" size={13} />
-      <span className="text-[11px] font-semibold">{t('actions.export')}</span>
+      <span className="tw:text-[11px] tw:font-semibold">{t('actions.export')}</span>
     </span>
-    <Divider className="my-1.5 h-auto self-stretch" />
+    <Divider className="tw:my-1.5 tw:h-auto tw:self-stretch" />
     <button type="button" className={itemClass} onClick={onExportImage}>
       {t('actions.image')}
     </button>
-    <Divider className="my-1.5 h-auto self-stretch" />
+    <Divider className="tw:my-1.5 tw:h-auto tw:self-stretch" />
     <button type="button" className={itemClass} onClick={onExportData}>
       {t('actions.data')}
     </button>

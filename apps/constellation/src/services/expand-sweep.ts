@@ -1,42 +1,43 @@
-import { isRateLimited } from '@shared/api';
 import { mapLimit } from '@shared/lib';
+import type { LibraryGraph } from './library';
+import { EXPAND_ALL_LIMIT } from '../constants';
 import type { GraphNode } from '../types/graph';
-import type { LibraryGraph } from './library-crawler';
-import { expandNode } from './expand-node';
+import type { MusicGraph } from '../graph/music-graph';
+import { nodeReader, isExpandable, EXPAND_CONCURRENCY } from './expand-node';
 
-const EXPANSION_CONCURRENCY = 8;
+export const expandAllFull = (graph: MusicGraph): boolean => graph.size >= EXPAND_ALL_LIMIT;
 
-type Options = {
+export type SweepResult = { failed: number; stopped: boolean };
+
+export type SweepOptions = {
   signal: AbortSignal;
-  onProgress: (done: number, changed: boolean) => void;
+  onProgress: (done: number, total: number) => void;
 };
 
+export type Sweep = (library: LibraryGraph, options: SweepOptions) => Promise<SweepResult>;
+
+/** Expands only what is expandable now, not what expansion reveals, so it terminates. */
 export async function expandSweep(
   library: LibraryGraph,
-  targets: GraphNode[],
-  { signal, onProgress }: Options,
-): Promise<{ rateLimited: boolean }> {
-  const queue = new AbortController();
-  const schedule = AbortSignal.any([signal, queue.signal]);
-  let done = 0;
+  nodes: GraphNode[],
+  { signal, onProgress }: SweepOptions,
+): Promise<SweepResult> {
+  const { graph, expanded } = library;
+  const result = { failed: 0, stopped: false };
+  const targets = nodes.filter((node) => isExpandable(node, expanded));
+  onProgress(0, targets.length);
+  if (expandAllFull(graph)) return result;
+  const reader = nodeReader(library, signal);
   await mapLimit(
     targets,
-    EXPANSION_CONCURRENCY,
+    EXPAND_CONCURRENCY,
     async (node) => {
-      let changed = false;
-      try {
-        if (!library.expanded.has(node.uri)) {
-          await expandNode(library.graph, node, signal, library.images);
-          library.expanded.add(node.uri);
-          changed = true;
-        }
-      } catch (error) {
-        // Stop scheduling on a real HTTP limit but keep successful replies already in flight.
-        if (isRateLimited(error)) queue.abort();
-      }
-      if (!signal.aborted) onProgress(++done, changed);
+      if (await reader.read(node)) expanded.add(node.uri);
+      else result.failed += 1;
+      result.stopped = reader.limited();
+      return !result.stopped && !expandAllFull(graph);
     },
-    { signal: schedule },
+    { signal, onDone: (done) => onProgress(done, targets.length) },
   );
-  return { rateLimited: queue.signal.aborted };
+  return result;
 }

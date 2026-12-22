@@ -1,25 +1,12 @@
 type Body = Spicetify.CosmosAsync.Body;
 
-const rateLimitCode = (code: unknown): boolean =>
-  code === 429 || code === '429' || code === 'TOO_MANY_REQUESTS' || code === 'RATE_LIMITED';
-
-const hasRateLimitStatus = (value: unknown): boolean => {
-  if (rateLimitCode(value)) return true;
-  if (!value || typeof value !== 'object') return false;
-  const { status, statusCode, code } = value as Record<string, unknown>;
-  return rateLimitCode(status) || rateLimitCode(statusCode) || rateLimitCode(code);
-};
-
-export const isRateLimited = (value: unknown): boolean => {
-  if (hasRateLimitStatus(value)) return true;
-  if (!value || typeof value !== 'object') return false;
-  const { cause, error, response, extensions, errors } = value as Record<string, unknown>;
-  return (
-    [cause, error, response, extensions].some(hasRateLimitStatus) ||
-    (Array.isArray(errors) &&
-      errors.some((entry) => hasRateLimitStatus(entry) || hasRateLimitStatus(entry?.extensions)))
-  );
-};
+/** Spotify answered 429. Callers stop sending, since the limit is shared with the client. */
+export class RateLimitError extends Error {
+  constructor(context: string) {
+    super(`${context}: 429 rate limited`);
+    this.name = 'RateLimitError';
+  }
+}
 
 // CosmosAsync may resolve with error bodies instead of throwing.
 export const validateResponse = <T>(response: unknown, context: string, rejectNull = false): T => {
@@ -30,12 +17,12 @@ export const validateResponse = <T>(response: unknown, context: string, rejectNu
   if (typeof response !== 'object') throw new Error(`${context}: empty response`);
 
   const res = response as Record<string, unknown>;
+  const err = res.error as { status?: number; message?: string } | string | undefined;
+  if (res.code === 429 || (typeof err === 'object' && err?.status === 429))
+    throw new RateLimitError(context);
   if ('error' in res) {
-    if (typeof res.error === 'string') throw new Error(`${context}: ${res.error}`);
-    const err = res.error as { status?: number; message?: string };
-    throw new Error(`${context}: ${err.status ?? 'unknown'} — ${err.message ?? 'no details'}`, {
-      cause: err.status,
-    });
+    if (typeof err === 'string') throw new Error(`${context}: ${err}`);
+    throw new Error(`${context}: ${err?.status ?? 'unknown'}: ${err?.message ?? 'no details'}`);
   }
 
   return response as T;
@@ -55,7 +42,8 @@ const request = async (url: string): Promise<unknown> => {
       responseType: 'json',
       authorize: true,
     });
-    if (!res.ok) throw new Error(`${url}: ${res.status || 'network error'}`, { cause: res.status });
+    if (res.status === 429) throw new RateLimitError(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status || 'network error'}`);
     return res.body;
   }
   const template = localStorage.getItem('spicetify:corsProxyTemplate') ?? CORS_PROXY;

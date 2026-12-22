@@ -50,7 +50,7 @@ const ResolutionPicker = ({
 
   return (
     <div
-      className="flex items-center gap-2"
+      className="tw:flex tw:items-center tw:gap-2"
       role="radiogroup"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
@@ -58,7 +58,7 @@ const ResolutionPicker = ({
       {options.map(({ value, labelKey }, i) => (
         <React.Fragment key={value}>
           {i > 0 && (
-            <span aria-hidden="true" className="text-spice-subtext/50">
+            <span aria-hidden="true" className="tw:text-spice-subtext/50">
               &middot;
             </span>
           )}
@@ -70,11 +70,11 @@ const ResolutionPicker = ({
             tabIndex={i === Math.max(activeIndex, 0) ? 0 : -1}
             onClick={() => onChange(value)}
             className={cn(
-              'cursor-pointer rounded-sm border-0 bg-transparent p-0 text-sm',
+              'tw:cursor-pointer tw:rounded-sm tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm',
               FOCUS_RING,
               active === value
-                ? 'font-semibold text-spice-button'
-                : 'text-spice-subtext hover:text-spice-text',
+                ? 'tw:font-semibold tw:text-spice-button'
+                : 'tw:text-spice-subtext tw:hover:text-spice-text',
             )}
           >
             {t(labelKey)}
@@ -126,18 +126,18 @@ const PlaylistReviewCard = ({
         </>
       }
     >
-      <div className="flex max-h-96 flex-col overflow-hidden rounded-lg border border-spice-highlight/20">
+      <div className="tw:flex tw:max-h-96 tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-spice-highlight/20">
         <FilterBar
           value={filter}
           total={items.length}
           filtered={filtered.length}
           onChange={setFilter}
-          className="px-4 py-3"
+          className="tw:px-4 tw:py-3"
         />
 
-        <div className="overflow-y-auto">
+        <div className="tw:overflow-y-auto">
           {filtered.length >= 2 && (
-            <div className="sticky top-0 z-10 mx-4 flex items-center justify-between border-b border-spice-subtext/40 bg-spice-card pb-3">
+            <div className="tw:sticky tw:top-0 tw:z-10 tw:mx-4 tw:flex tw:items-center tw:justify-between tw:border-b tw:border-spice-subtext/40 tw:bg-spice-card tw:pb-3">
               <TextComponent variant="ballad" semanticColor="textSubdued">
                 {t('conflict.applyToAll')}
               </TextComponent>
@@ -160,19 +160,23 @@ const PlaylistReviewCard = ({
               <div
                 role="listitem"
                 key={index}
-                className="animate-fade-in-up flex items-center justify-between px-4 py-2.5 hover:bg-spice-highlight/10"
+                className="tw:animate-fade-in-up tw:flex tw:items-center tw:justify-between tw:px-4 tw:py-2.5 tw:hover:bg-spice-highlight/10"
                 style={stagger(i)}
               >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <SpicetifyIcon icon="playlist" size={16} className="text-spice-subtext" />
-                  <TextComponent variant="mesto" weight="bold" className="truncate">
+                <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-2.5">
+                  <SpicetifyIcon icon="playlist" size={16} className="tw:text-spice-subtext" />
+                  <TextComponent as="bdi" variant="mesto" weight="bold" className="tw:truncate">
                     {name}
                   </TextComponent>
-                  <TextComponent variant="minuet" semanticColor="textSubdued" className="shrink-0">
+                  <TextComponent
+                    variant="minuet"
+                    semanticColor="textSubdued"
+                    className="tw:shrink-0"
+                  >
                     {t('dataType.itemCount', { count: trackCount })}
                   </TextComponent>
                   {existingUri && (
-                    <Pill variant="error" className="shrink-0">
+                    <Pill variant="error" className="tw:shrink-0">
                       {t('conflict.exists')}
                     </Pill>
                   )}

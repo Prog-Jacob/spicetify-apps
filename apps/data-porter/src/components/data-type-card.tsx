@@ -33,10 +33,10 @@ const DataTypeCard = ({
 }: DataTypeCardProps) => (
   <div
     className={cn(
-      'group relative flex items-center gap-4 rounded-xl border p-4 transition-[background-color,border-color,box-shadow] duration-150',
+      'tw:group tw:relative tw:flex tw:items-center tw:gap-4 tw:rounded-xl tw:border tw:p-4 tw:transition-[background-color,border-color,box-shadow] tw:duration-150',
       selected
-        ? 'border-spice-button/40 bg-spice-highlight-elevated hover:shadow-lg hover:shadow-spice-shadow/30'
-        : 'border-transparent bg-spice-card hover:bg-spice-highlight hover:shadow-md hover:shadow-spice-shadow/20',
+        ? 'tw:border-spice-button/40 tw:bg-spice-highlight-elevated tw:hover:shadow-lg tw:hover:shadow-spice-shadow/30'
+        : 'tw:border-transparent tw:bg-spice-card tw:hover:bg-spice-highlight tw:hover:shadow-md tw:hover:shadow-spice-shadow/20',
     )}
   >
     <button
@@ -46,24 +46,31 @@ const DataTypeCard = ({
       disabled={disabled}
       onClick={onToggle}
       className={cn(
-        'absolute inset-0 rounded-xl border-0 bg-transparent',
+        'tw:absolute tw:inset-0 tw:rounded-xl tw:border-0 tw:bg-transparent',
         FOCUS_RING,
-        disabled ? 'cursor-default' : 'cursor-pointer',
+        disabled ? 'tw:cursor-default' : 'tw:cursor-pointer',
       )}
     />
 
     <div
       className={cn(
-        'pointer-events-none flex size-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150',
-        selected ? 'bg-spice-button/20 text-spice-button' : 'bg-spice-sidebar text-spice-subtext',
+        'tw:pointer-events-none tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:transition-colors tw:duration-150',
+        selected
+          ? 'tw:bg-spice-button/20 tw:text-spice-button'
+          : 'tw:bg-spice-sidebar tw:text-spice-subtext',
       )}
     >
       <SpicetifyIcon icon={icon} size={20} />
     </div>
 
-    {badge && <Pill className="pointer-events-none absolute end-2 bottom-2">{badge}</Pill>}
+    {/* The text column is narrower than the badge, so the badge sits on the top border. */}
+    {badge && (
+      <Pill className="tw:pointer-events-none tw:absolute tw:end-4 tw:top-0 tw:-translate-y-1/2 tw:whitespace-nowrap tw:bg-spice-main">
+        {badge}
+      </Pill>
+    )}
 
-    <div className="pointer-events-none flex min-w-0 flex-1 flex-col gap-0.5">
+    <div className="tw:pointer-events-none tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-0.5">
       <TextComponent variant="viola" weight="bold">
         {label}
       </TextComponent>
@@ -77,12 +84,12 @@ const DataTypeCard = ({
             onClick={onPreview}
             aria-label={t('preview.open', { label })}
             className={cn(
-              'pointer-events-auto z-10 mt-0.5 flex cursor-pointer items-center gap-1 self-start rounded-full border-0 bg-spice-subtext/10 px-2 py-0.5 text-xs text-spice-subtext transition-colors hover:bg-spice-button/20 hover:text-spice-button',
+              'tw:pointer-events-auto tw:z-10 tw:flex tw:h-6 tw:cursor-pointer tw:items-center tw:gap-1 tw:self-start tw:whitespace-nowrap tw:rounded-full tw:border-0 tw:bg-spice-subtext/10 tw:px-2 tw:text-xs tw:text-spice-subtext tw:transition-colors tw:hover:bg-spice-button/20 tw:hover:text-spice-button',
               FOCUS_RING,
             )}
           >
             {t('dataType.itemCount', { count })}
-            <SpicetifyIcon icon="chevron-right" size={10} className="rtl:rotate-180" />
+            <SpicetifyIcon icon="chevron-right" size={10} className="tw:rtl:rotate-180" />
           </button>
         ) : (
           <TextComponent variant="minuet" semanticColor="textSubdued">
@@ -93,10 +100,10 @@ const DataTypeCard = ({
 
     <div
       className={cn(
-        'pointer-events-none flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-150',
+        'tw:pointer-events-none tw:flex tw:size-6 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:border-2 tw:transition-colors tw:duration-150',
         selected
-          ? 'animate-scale-in border-spice-button bg-spice-button text-spice-main'
-          : 'border-spice-subtext/30 bg-transparent group-hover:border-spice-subtext/60',
+          ? 'tw:animate-scale-in tw:border-spice-button tw:bg-spice-button tw:text-spice-main'
+          : 'tw:border-spice-subtext/30 tw:bg-transparent tw:group-hover:border-spice-subtext/60',
       )}
     >
       {selected && <SpicetifyIcon icon="check-alt-fill" size={14} />}

@@ -31,20 +31,20 @@ export const SummaryTile = ({
     <Tag
       {...(onClick && { type: 'button' as const, onClick, 'aria-pressed': active })}
       className={cn(
-        'flex animate-fade-in-up items-center gap-3 rounded-lg border-0 p-3 text-start transition-colors',
-        onClick && cn('cursor-pointer', FOCUS_RING),
+        'tw:flex tw:animate-fade-in-up tw:items-center tw:gap-3 tw:rounded-lg tw:border-0 tw:p-3 tw:text-start tw:transition-colors',
+        onClick && cn('tw:cursor-pointer', FOCUS_RING),
         active
-          ? 'bg-spice-highlight-elevated ring-1 ring-spice-button/40'
-          : 'bg-spice-highlight/50',
-        onClick && !active && 'hover:bg-spice-highlight/80',
+          ? 'tw:bg-spice-highlight-elevated tw:ring-1 tw:ring-spice-button/40'
+          : 'tw:bg-spice-highlight/50',
+        onClick && !active && 'tw:hover:bg-spice-highlight/80',
       )}
       style={stagger(index, 80)}
     >
       <SpicetifyIcon
         icon={icon}
-        className={cn('shrink-0', iconClassName ?? 'text-spice-subtext')}
+        className={cn('tw:shrink-0', iconClassName ?? 'tw:text-spice-subtext')}
       />
-      <div className="flex min-w-0 flex-col">
+      <div className="tw:flex tw:min-w-0 tw:flex-col">
         <TextComponent variant="alto" weight="bold">
           {value}
         </TextComponent>

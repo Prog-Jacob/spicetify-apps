@@ -1,141 +1,115 @@
 import { t } from '../i18n';
-import NodeRow from './node-row';
-import NodeTypeDot from './node-type-dot';
-import React, { memo, useMemo } from 'react';
-import { TextComponent } from '@ui/components';
-import { cn, openUriInClient } from '@shared/lib';
+import React, { memo } from 'react';
 import { FOCUS_RING_INSET } from '@ui/styles';
 import type { GraphNode } from '../types/graph';
-import type { GraphView } from '../hooks/use-graph-view';
+import { cn, openUriInClient } from '@shared/lib';
+import type { GraphView } from '../graph/music-graph';
 import type { SongBridge } from '../graph/song-bridges';
-import { MATCH_TYPES, type FriendMatch } from '../graph/friend-matches';
+import type { CommonMusic } from '../hooks/use-selection-analysis';
+import InspectorSection, { MoreNote, NodeList, EmptyNote, TypeCounts } from './inspector-section';
 
 const BRIDGES_SHOWN = 8;
-const SONGS_PER_BRIDGE = 4;
+const TRACKS_PER_BRIDGE = 4;
 const ITEMS_SHOWN = 60;
 
-export type CommonMusic = {
-  withLabel: string;
-  counts?: FriendMatch['counts'];
-  items: GraphNode[];
-  bridges: SongBridge[];
+type Props = CommonMusic & {
+  view: GraphView;
+  onSelect: (node: GraphNode) => void;
+  onHoverBridge: (bridge: SongBridge | null) => void;
 };
 
-type Props = CommonMusic & { view: GraphView; onSelect: (node: GraphNode) => void };
-
-const PlaylistLink = ({ node, onSelect }: { node: GraphNode; onSelect: () => void }) => (
-  <button
-    type="button"
-    onClick={onSelect}
-    className={cn(
-      'min-w-0 truncate rounded border-0 bg-transparent p-0 text-start text-xs font-semibold text-spice-text hover:underline',
-      FOCUS_RING_INSET,
-    )}
-  >
-    {node.label}
-  </button>
-);
-
-/** What a profile has in common with you: songs linked through playlists, then everything else. */
-const CommonMusicSection = ({ withLabel, counts, items, bridges, view, onSelect }: Props) => {
+const CommonMusicSection = ({
+  title,
+  fromName,
+  toName,
+  counts,
+  playlists,
+  others,
+  bridges,
+  canLoadMore,
+  view,
+  onSelect,
+  onHoverBridge,
+}: Props) => {
   // An album or artist known only from credits has no place on the map; Spotify can open it.
   const pick = (node: GraphNode) =>
     view.graph.node(node.uri) ? onSelect(node) : openUriInClient(node.uri);
-  const linked = useMemo(
-    () => new Set(bridges.flatMap(({ tracks }) => tracks.map(({ uri }) => uri))),
-    [bridges],
-  );
-  const others = useMemo(
-    () => items.filter((item) => item.type !== 'track' || !linked.has(item.uri)),
-    [items, linked],
-  );
-  const shownBridges = bridges.slice(0, BRIDGES_SHOWN);
-  const shownOthers = others.slice(0, ITEMS_SHOWN);
 
   return (
-    <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
-      <span className="text-xs font-semibold text-spice-text">{withLabel}</span>
-      {counts && items.length > 0 ? (
-        <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {MATCH_TYPES.filter((type) => counts[type] > 0).map((type) => (
-            <span key={type} className="flex items-center gap-1.5 text-xs text-spice-subtext">
-              <NodeTypeDot type={type} className="h-2 w-2" />
-              {t(`count.${type}`, { count: counts[type] })}
-            </span>
-          ))}
-        </div>
-      ) : (
-        <p className="text-xs text-spice-subtext">{t('common.none')}</p>
-      )}
+    <>
+      <InspectorSection title={title}>
+        {counts.size > 0 ? (
+          <TypeCounts counts={[...counts]} />
+        ) : (
+          <EmptyNote canExpand={canLoadMore} />
+        )}
+        {playlists.length > 0 && <NodeList nodes={playlists} limit={ITEMS_SHOWN} onSelect={pick} />}
+      </InspectorSection>
 
-      {shownBridges.length > 0 && (
-        <div className="flex flex-col gap-1.5 pt-1">
-          <span className="text-xs font-semibold text-spice-text">{t('common.bridges')}</span>
-          <ul aria-label={t('common.bridges')} className="flex flex-col gap-2">
-            {shownBridges.map(({ mine, theirs, tracks }) => (
-              <li key={`${mine.uri}|${theirs.uri}`} className="flex flex-col gap-0.5">
-                <div className="flex min-w-0 items-center gap-1.5 px-2.5">
-                  <NodeTypeDot type="playlist" className="h-2 w-2 shrink-0" />
-                  <PlaylistLink node={mine} onSelect={() => onSelect(mine)} />
-                  <span aria-hidden className="shrink-0 text-xs text-spice-subtext">
-                    →
-                  </span>
-                  <PlaylistLink node={theirs} onSelect={() => onSelect(theirs)} />
-                  <span className="ms-auto shrink-0 text-[11px] tabular-nums text-spice-subtext">
-                    {t('count.track', { count: tracks.length })}
+      {bridges.length > 0 && (
+        <InspectorSection title={t('common.bridges')}>
+          <ul
+            aria-label={t('common.bridges')}
+            className="tw:flex tw:flex-col tw:divide-y tw:divide-spice-subtext/10"
+          >
+            {bridges.slice(0, BRIDGES_SHOWN).map((bridge) => (
+              <li
+                key={`${bridge.mine.uri}|${bridge.theirs.uri}`}
+                className="tw:flex tw:flex-col tw:gap-0.5 tw:py-2.5 tw:first:pt-0 tw:last:pb-0"
+                onPointerEnter={() => onHoverBridge(bridge)}
+                onPointerLeave={() => onHoverBridge(null)}
+                onFocus={() => onHoverBridge(bridge)}
+                onBlur={() => onHoverBridge(null)}
+              >
+                {/* One line per playlist, so both names get the full width. */}
+                <div className="tw:flex tw:min-w-0 tw:items-baseline tw:gap-0.5 tw:ps-1 tw:pe-2.5">
+                  <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col">
+                    {[
+                      { playlist: bridge.mine, owner: fromName },
+                      { playlist: bridge.theirs, owner: toName },
+                    ].map(({ playlist, owner }) => (
+                      <button
+                        key={playlist.uri}
+                        type="button"
+                        onClick={() => onSelect(playlist)}
+                        className={cn(
+                          'tw:flex tw:min-w-0 tw:max-w-full tw:items-baseline tw:gap-1.5 tw:self-start tw:rounded tw:border-0 tw:bg-transparent tw:px-1.5 tw:py-1 tw:text-start tw:hover:underline',
+                          FOCUS_RING_INSET,
+                        )}
+                      >
+                        <bdi
+                          title={playlist.label}
+                          className="tw:truncate tw:text-xs tw:font-semibold tw:text-spice-text"
+                        >
+                          {playlist.label}
+                        </bdi>
+                        <bdi
+                          title={owner}
+                          className="tw:max-w-24 tw:shrink-0 tw:truncate tw:text-[11px] tw:text-spice-subtext"
+                        >
+                          {owner}
+                        </bdi>
+                      </button>
+                    ))}
+                  </div>
+                  <span className="tw:shrink-0 tw:text-[11px] tw:tabular-nums tw:text-spice-subtext">
+                    {t('count.track', { count: bridge.tracks.length })}
                   </span>
                 </div>
-                <ul className="flex flex-col">
-                  {tracks.slice(0, SONGS_PER_BRIDGE).map((track) => (
-                    <NodeRow
-                      key={track.uri}
-                      type={track.type}
-                      label={track.label}
-                      revealTag
-                      onSelect={() => onSelect(track)}
-                    />
-                  ))}
-                </ul>
-                {tracks.length > SONGS_PER_BRIDGE && (
-                  <span className="px-2.5 text-[11px] text-spice-subtext">
-                    {t('common.moreSongs', { count: tracks.length - SONGS_PER_BRIDGE })}
-                  </span>
-                )}
+                <NodeList nodes={bridge.tracks} limit={TRACKS_PER_BRIDGE} onSelect={onSelect} />
               </li>
             ))}
           </ul>
-          {bridges.length > BRIDGES_SHOWN && (
-            <TextComponent variant="minuet" semanticColor="textSubdued">
-              {t('common.moreBridges', { count: bridges.length - BRIDGES_SHOWN })}
-            </TextComponent>
-          )}
-        </div>
+          {bridges.length > BRIDGES_SHOWN && <MoreNote count={bridges.length - BRIDGES_SHOWN} />}
+        </InspectorSection>
       )}
 
-      {shownOthers.length > 0 && (
-        <div className="flex flex-col gap-1 pt-1">
-          {shownBridges.length > 0 && (
-            <span className="text-xs font-semibold text-spice-text">{t('common.other')}</span>
-          )}
-          <ul className="flex flex-col gap-0.5">
-            {shownOthers.map((item) => (
-              <NodeRow
-                key={item.uri}
-                type={item.type}
-                label={item.label || t(`type.${item.type}`)}
-                revealTag
-                onSelect={() => pick(item)}
-              />
-            ))}
-          </ul>
-          {others.length > ITEMS_SHOWN && (
-            <TextComponent variant="minuet" semanticColor="textSubdued">
-              {t('inspector.moreConnections', { count: others.length - ITEMS_SHOWN })}
-            </TextComponent>
-          )}
-        </div>
+      {others.length > 0 && (
+        <InspectorSection title={t('common.other')}>
+          <NodeList nodes={others} limit={ITEMS_SHOWN} onSelect={pick} />
+        </InspectorSection>
       )}
-    </div>
+    </>
   );
 };
 

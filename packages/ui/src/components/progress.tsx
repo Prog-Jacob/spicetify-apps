@@ -14,13 +14,16 @@ export const Progress = ({ className, indicatorClassName, value, ...props }: Pro
     aria-valuemin={0}
     aria-valuemax={100}
     data-slot="progress"
-    className={cn('bg-spice-sidebar relative h-2 w-full overflow-hidden rounded-full', className)}
+    className={cn(
+      'tw:bg-spice-sidebar tw:relative tw:h-2 tw:w-full tw:overflow-hidden tw:rounded-full',
+      className,
+    )}
     {...props}
   >
     <div
       data-slot="progress-indicator"
       className={cn(
-        'bg-spice-button absolute inset-y-0 start-0 transition-[width]',
+        'tw:bg-spice-button tw:absolute tw:inset-y-0 tw:start-0 tw:transition-[width]',
         indicatorClassName,
       )}
       style={{ width: `${value ?? 100}%` }}

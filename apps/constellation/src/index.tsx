@@ -1,6 +1,4 @@
-import React from 'react';
 import App from './app';
+import { appRoot } from '@ui/components';
 
-const render = () => <App />;
-
-export default render;
+export default appRoot(App);

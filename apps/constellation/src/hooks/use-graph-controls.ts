@@ -1,45 +1,21 @@
-import type { GraphExplorer } from './use-graph-explorer';
 import { toggleInSet } from '@shared/lib';
 import { useMemo, useCallback } from 'react';
 import { ALL_NODE_TYPES } from '../constants';
 import type { NodeType } from '../types/graph';
-import { usePersistentState, type Codec } from '@shared/hooks';
+import { setCodec, usePersistentState } from '@shared/hooks';
+import { FOLLOW_GROUPS, type FollowGroup } from '../graph/follows';
 
-const typesCodec: Codec<Set<NodeType>> = {
-  parse: (raw) => {
-    const parsed: unknown = JSON.parse(raw);
-    const valid = Array.isArray(parsed)
-      ? parsed.filter((t): t is NodeType =>
-          (ALL_NODE_TYPES as readonly string[]).includes(t as string),
-        )
-      : ALL_NODE_TYPES;
-    return new Set(valid);
-  },
-  serialize: (set) => JSON.stringify([...set]),
-};
+const TYPES_CODEC = setCodec(ALL_NODE_TYPES);
+const FOLLOW_GROUPS_CODEC = setCodec(FOLLOW_GROUPS);
 
-export type LensKey =
-  | 'sizeByDegree'
-  | 'colorByCluster'
-  | 'showCollaborations'
-  | 'connectedOnly'
-  | 'strongFriends'
-  | 'loadFollowConnections';
+export type LensKey = 'sizeByDegree' | 'colorByCluster' | 'showCollaborations' | 'connectedOnly';
 export type Lenses = Record<LensKey, boolean>;
 
-export const useGraphControls = ({
-  loadFollowConnections,
-  setLoadFollowConnections,
-  hiddenPinGroups,
-  resetPinGroups,
-}: Pick<
-  GraphExplorer,
-  'loadFollowConnections' | 'setLoadFollowConnections' | 'hiddenPinGroups' | 'resetPinGroups'
->) => {
+export const useGraphControls = () => {
   const [visibleTypes, setVisibleTypes] = usePersistentState(
     'visibleTypes',
     new Set(ALL_NODE_TYPES),
-    typesCodec,
+    TYPES_CODEC,
   );
   const toggleType = useCallback(
     (type: NodeType) => setVisibleTypes((prev) => toggleInSet(prev, type)),
@@ -53,24 +29,9 @@ export const useGraphControls = ({
     false,
   );
   const [connectedOnly, setConnectedOnly] = usePersistentState('connectedOnly', false);
-  const [strongFriends, setStrongFriends] = usePersistentState('strongFriends', false);
   const lenses = useMemo<Lenses>(
-    () => ({
-      sizeByDegree,
-      colorByCluster,
-      showCollaborations,
-      connectedOnly,
-      strongFriends,
-      loadFollowConnections,
-    }),
-    [
-      sizeByDegree,
-      colorByCluster,
-      showCollaborations,
-      connectedOnly,
-      strongFriends,
-      loadFollowConnections,
-    ],
+    () => ({ sizeByDegree, colorByCluster, showCollaborations, connectedOnly }),
+    [sizeByDegree, colorByCluster, showCollaborations, connectedOnly],
   );
   const toggleLens = useCallback(
     (key: LensKey) =>
@@ -79,33 +40,28 @@ export const useGraphControls = ({
         colorByCluster: setColorByCluster,
         showCollaborations: setShowCollaborations,
         connectedOnly: setConnectedOnly,
-        strongFriends: setStrongFriends,
-        loadFollowConnections: setLoadFollowConnections,
       })[key]((on) => !on),
-    [
-      setSizeByDegree,
-      setColorByCluster,
-      setShowCollaborations,
-      setConnectedOnly,
-      setStrongFriends,
-      setLoadFollowConnections,
-    ],
+    [setSizeByDegree, setColorByCluster, setShowCollaborations, setConnectedOnly],
   );
 
   const [since, setSince] = usePersistentState('since', 0);
+  const [hiddenGroups, setHiddenGroups] = usePersistentState(
+    'hiddenGroups',
+    new Set<FollowGroup>(),
+    FOLLOW_GROUPS_CODEC,
+  );
+  const toggleGroup = useCallback(
+    (group: FollowGroup) => setHiddenGroups((prev) => toggleInSet(prev, group)),
+    [setHiddenGroups],
+  );
 
   const resetFilters = useCallback(() => {
     setVisibleTypes(new Set(ALL_NODE_TYPES));
     setSince(0);
     setConnectedOnly(false);
-    resetPinGroups();
-  }, [setVisibleTypes, setSince, setConnectedOnly, resetPinGroups]);
+  }, [setVisibleTypes, setSince, setConnectedOnly]);
 
-  const filtersActive =
-    visibleTypes.size !== ALL_NODE_TYPES.length ||
-    since > 0 ||
-    connectedOnly ||
-    hiddenPinGroups.length > 0;
+  const filtersActive = visibleTypes.size !== ALL_NODE_TYPES.length || since > 0 || connectedOnly;
 
   return {
     visibleTypes,
@@ -114,7 +70,11 @@ export const useGraphControls = ({
     toggleLens,
     since,
     setSince,
+    hiddenGroups,
+    toggleGroup,
     resetFilters,
     filtersActive,
   };
 };
+
+export type GraphControls = ReturnType<typeof useGraphControls>;

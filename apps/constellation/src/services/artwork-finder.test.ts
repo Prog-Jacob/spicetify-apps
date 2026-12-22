@@ -1,74 +1,40 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MusicGraph } from '../graph/music-graph';
+import { testGraph } from '../graph/test-graph';
 import { ArtworkFinder } from './artwork-finder';
-import { collectArtistArtwork } from './graphql-enrichment';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
-const sources = (id: string) => ({ sources: [{ url: `spotify:image:${id}` }] });
-
-test('loads one album cover for all connected tracks in an older graph', async () => {
-  const graph = new MusicGraph();
-  graph.addNode({ uri: 'album', type: 'album', label: 'Album' });
-  for (const uri of ['track1', 'track2']) {
-    graph.addNode({ uri, type: 'track', label: uri });
-    graph.addEdge(uri, 'album', 'on_album');
-  }
-  let requests = 0;
-  Object.assign(globalThis, {
-    Spicetify: {
-      GraphQL: {
-        Definitions: { getAlbum: 'album' },
-        Request: async () => {
-          requests++;
-          return { data: { albumUnion: { coverArt: sources('cover'), tracksV2: { items: [] } } } };
-        },
-      },
-    },
-  });
-  const images = new Map<string, string>();
-  let settle!: () => void;
-  const settled = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
-  const finder = new ArtworkFinder(graph, images, (uri, url) => images.set(uri, url), settle);
-  assert.equal(finder.want('track1'), true);
-  assert.equal(finder.want('track2'), false);
-  await settled;
-  assert.equal(requests, 1);
-  for (const uri of ['album', 'track1', 'track2'])
-    assert.equal(images.get(uri), 'https://i.scdn.co/image/cover');
-  finder.close();
-});
-
-test('an artist response supplies its portrait, related portraits and release covers', () => {
-  const images = new Map<string, string>();
-  collectArtistArtwork(
+test('tracks borrow their album cover, once it is found too; other nodes ask oEmbed once', async () => {
+  const graph = testGraph(
     {
-      data: {
-        artistUnion: {
-          visuals: { avatarImage: sources('self') },
-          relatedContent: {
-            relatedArtists: {
-              items: [{ uri: 'related', visuals: { avatarImage: sources('friend') } }],
-            },
-          },
-          discography: {
-            albums: {
-              items: [{ releases: { items: [{ uri: 'release', coverArt: sources('art') }] } }],
-            },
-          },
-        },
-      },
+      album: ['spotify:album:a', 'spotify:album:b'],
+      track: ['spotify:track:t', 'spotify:track:u'],
+      artist: ['spotify:artist:x'],
+      user: ['spotify:user:u'],
     },
-    'artist',
-    (uri, url) => images.set(uri, url),
+    ['spotify:track:t on_album spotify:album:a', 'spotify:track:u on_album spotify:album:b'],
   );
-  assert.deepEqual(
-    [...images],
-    [
-      ['artist', 'https://i.scdn.co/image/self'],
-      ['related', 'https://i.scdn.co/image/friend'],
-      ['release', 'https://i.scdn.co/image/art'],
-    ],
-  );
+  const get = async () => ({ thumbnail_url: 'https://i.scdn.co/image/x' });
+  Object.assign(globalThis, { Spicetify: { Platform: {}, CosmosAsync: { get } } });
+  const images = new Map([['spotify:album:a', 'https://i.scdn.co/image/a']]);
+  const found: string[][] = [];
+  const finder = new ArtworkFinder(graph, images, (uris) => found.push(uris));
+
+  for (const uri of [
+    'spotify:track:t',
+    'spotify:track:u',
+    'spotify:user:u',
+    'spotify:artist:x',
+    'spotify:artist:x',
+    'spotify:album:b',
+  ])
+    finder.want(uri);
+  await nextTurn();
+  assert.equal(images.get('spotify:track:t'), 'https://i.scdn.co/image/a');
+  assert.equal(images.get('spotify:track:u'), 'https://i.scdn.co/image/x');
+  assert.deepEqual(found, [
+    ['spotify:track:t'],
+    ['spotify:artist:x'],
+    ['spotify:album:b', 'spotify:track:u'],
+  ]);
 });

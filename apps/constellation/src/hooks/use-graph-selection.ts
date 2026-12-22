@@ -1,7 +1,7 @@
 import { toggleInSet } from '@shared/lib';
 import type { GraphNode } from '../types/graph';
-import type { GraphView } from './use-graph-view';
 import { PATH_DETOUR } from '../graph/paths-between';
+import type { GraphView } from '../graph/music-graph';
 import { useState, useMemo, useCallback } from 'react';
 
 export const useGraphSelection = (view: GraphView) => {
@@ -16,10 +16,14 @@ export const useGraphSelection = (view: GraphView) => {
     [selectedUri, view],
   );
 
-  const anchors = useMemo(
+  // A new revision with the same marked nodes keeps the old list, so the map need not restyle.
+  const [anchors, setAnchors] = useState<string[]>([]);
+  const present = useMemo(
     () => [...marked].filter((uri) => view.graph.node(uri) !== undefined),
     [marked, view],
   );
+  if (present.length !== anchors.length || present.some((uri, i) => uri !== anchors[i]))
+    setAnchors(present);
   const liveMarked = useMemo(() => new Set(anchors), [anchors]);
   const pathMode = pathRequested && anchors.length >= 2;
 

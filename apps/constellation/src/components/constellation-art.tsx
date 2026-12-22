@@ -4,7 +4,7 @@ import { cn } from '@shared/lib';
 const ConstellationArt = ({ pulse }: { pulse?: boolean }) => (
   <svg
     viewBox="0 0 120 90"
-    className={cn('h-20 w-28 text-spice-button', pulse && 'animate-pulse')}
+    className={cn('tw:h-20 tw:w-28 tw:text-spice-button', pulse && 'tw:animate-pulse')}
     fill="none"
   >
     <path

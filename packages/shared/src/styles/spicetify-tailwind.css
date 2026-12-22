@@ -1,23 +1,18 @@
 @layer theme, base, components, utilities;
 
-@import 'tailwindcss/theme';
-@import 'tailwindcss/utilities';
+/* Spotify keeps every visited app's CSS loaded, so the prefix keeps our classes and theirs apart. */
+@import 'tailwindcss/theme' prefix(tw);
+@import 'tailwindcss/utilities' prefix(tw) source(none); /* Each app's index.css lists its sources. */
 
+/* For the same reason, base rules reach only our roots: APP_ROOT in @ui/styles. */
 @layer base {
-  button,
-  input,
-  optgroup,
-  select,
-  textarea {
+  :where(.tw-root) :where(button, input, optgroup, select, textarea) {
     font: inherit;
     color: inherit;
     letter-spacing: inherit;
   }
 
-  button,
-  [type='button'],
-  [type='reset'],
-  [type='submit'] {
+  :where(.tw-root) :where(button, [type='button'], [type='reset'], [type='submit']) {
     appearance: none;
     background-color: transparent;
     background-image: none;
@@ -25,7 +20,7 @@
     cursor: pointer;
   }
 
-  button:disabled {
+  :where(.tw-root) :where(button:disabled) {
     cursor: default;
   }
 }
@@ -49,55 +44,87 @@
   --color-spice-selected-row: var(--spice-selected-row);
   --color-spice-misc: var(--spice-misc);
 
-  --animate-shimmer: shimmer 2s linear infinite;
-  --animate-scale-in: scale-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  --animate-fade-in-up: fade-in-up 0.35s ease-out backwards;
+  /* Keyframe names are global too. */
+  --animate-shimmer: tw-shimmer 2s linear infinite;
+  --animate-scale-in: tw-scale-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  --animate-fade-in-up: tw-fade-in-up 0.35s ease-out backwards;
+
+  @keyframes tw-shimmer {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+
+  @keyframes tw-scale-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes tw-fade-in-up {
+    0% {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }
 
-@keyframes shimmer {
+/* Fades a scroll container's edge only while content hides past it, so a cut row reads as more. */
+@utility scroll-fade {
+  /* Taller and wider than the box by one fade per side, so no fade shows until content scrolls. */
+  mask: linear-gradient(
+      var(--tw-fade-angle, 180deg),
+      transparent,
+      #000 1.5rem,
+      #000 calc(100% - 1.5rem),
+      transparent
+    )
+    center / calc(100% + 3rem) calc(100% + 3rem);
+  animation: tw-scroll-fade linear both;
+  animation-timeline: scroll(self var(--tw-fade-axis, block));
+}
+
+/* Turns scroll-fade to the inline axis, which starts at the right edge in rtl. */
+@utility scroll-fade-x {
+  --tw-fade-angle: 90deg;
+  --tw-fade-axis: inline;
+  &:dir(rtl) {
+    animation-direction: reverse;
+  }
+}
+
+@keyframes tw-scroll-fade {
   0% {
-    background-position: -200% 0;
+    mask-position: 100% 100%;
+    mask-size: calc(100% + 1.5rem) calc(100% + 1.5rem);
+  }
+  5%,
+  95% {
+    mask-size: 100% 100%;
   }
   100% {
-    background-position: 200% 0;
+    mask-position: 0 0;
+    mask-size: calc(100% + 1.5rem) calc(100% + 1.5rem);
   }
-}
-
-@keyframes scale-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.7);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes fade-in-up {
-  0% {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* Chromium mirrors range inputs under rtl, so a physical gradient has to follow the text flow. */
-:root {
-  --flow-end: right;
-}
-:dir(rtl) {
-  --flow-end: left;
 }
 
 /* Entry animations are decoration; motion sensitivity outranks them. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  .tw-root *,
+  .tw-root ::before,
+  .tw-root ::after {
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;

@@ -1,5 +1,6 @@
 import { cn } from '@shared/lib';
 import { useLatestRef } from '@shared/hooks';
+import { APP_ROOT } from '../styles/surfaces';
 import React, { useRef, useEffect } from 'react';
 
 export type DialogCloseReason = 'escape' | 'backdrop' | 'navigate';
@@ -62,7 +63,10 @@ export const Dialog = ({ label, onClose, className, children }: DialogProps) => 
 
   return Spicetify.ReactDOM.createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-spice-shadow/60 p-4 backdrop-blur-sm"
+      className={cn(
+        APP_ROOT,
+        'tw:fixed tw:inset-0 tw:z-50 tw:flex tw:items-center tw:justify-center tw:bg-spice-shadow/60 tw:p-4 tw:backdrop-blur-sm',
+      )}
       onClick={(e) => e.target === e.currentTarget && close.current('backdrop')}
     >
       <div
@@ -72,7 +76,7 @@ export const Dialog = ({ label, onClose, className, children }: DialogProps) => 
         aria-label={label}
         tabIndex={-1}
         className={cn(
-          'flex max-h-[80vh] w-[min(92vw,34rem)] animate-scale-in flex-col overflow-hidden overscroll-contain rounded-xl bg-spice-card shadow-2xl shadow-spice-shadow/50 outline-none',
+          'tw:flex tw:max-h-[80vh] tw:w-[min(92vw,34rem)] tw:animate-scale-in tw:flex-col tw:overflow-hidden tw:overscroll-contain tw:rounded-xl tw:bg-spice-card tw:shadow-2xl tw:shadow-spice-shadow/50 tw:outline-none',
           className,
         )}
       >

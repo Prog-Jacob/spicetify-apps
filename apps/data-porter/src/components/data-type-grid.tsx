@@ -1,5 +1,6 @@
 import React from 'react';
 import { t } from '../i18n';
+import { TILE_GRID } from '@ui/styles';
 import DataTypeCard from './data-type-card';
 import { cn, toggleInSet } from '@shared/lib';
 import type { DataType } from '../types/export';
@@ -24,8 +25,9 @@ const DataTypeGrid = ({
 }: DataTypeGridProps) => (
   <div
     className={cn(
-      'grid gap-3 transition-opacity duration-300 [grid-template-columns:repeat(auto-fit,minmax(220px,max-content))] max-w-[940px]',
-      disabled && 'pointer-events-none opacity-50',
+      TILE_GRID,
+      'tw:max-w-[940px] tw:transition-opacity tw:duration-300',
+      disabled && 'tw:pointer-events-none tw:opacity-50',
     )}
   >
     {dataTypes.map(({ type, labelKey, descKey, icon, exportOnly }) => {

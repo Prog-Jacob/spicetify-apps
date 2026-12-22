@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { usePersistentState, type Codec } from '@shared/hooks';
-import { PHYSICS, PHYSICS_DEFAULTS, type PhysicsParams } from '../graph/force-config';
+import { PHYSICS, PHYSICS_DEFAULTS, type PhysicsParams } from '../map/layout/force-config';
 
 const clamp = (key: keyof PhysicsParams, value: number): number => {
   const { min, max } = PHYSICS[key];

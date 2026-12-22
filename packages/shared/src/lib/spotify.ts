@@ -59,3 +59,15 @@ export const spotifyImageUrl = (url?: string): string | undefined => {
 
 export const firstImageUrl = (images?: SpotifyImage[]): string | undefined =>
   spotifyImageUrl(images?.[0]?.url);
+
+const ALBUM_COVER = /\/image\/ab67616d0000(?:b273|1e02|4851)/;
+const ARTIST_IMAGE = /\/image\/ab6761610000(?:e5eb|5174|f178)/;
+
+/** The cover in that size, then the original in case it does not exist; none unless https. */
+export const coverSources = (url: string | undefined, size: 'small' | 'large'): string[] => {
+  if (!url?.startsWith('https://')) return [];
+  const sized = url
+    .replace(ALBUM_COVER, `/image/ab67616d0000${size === 'small' ? '4851' : '1e02'}`)
+    .replace(ARTIST_IMAGE, `/image/ab6761610000${size === 'small' ? 'f178' : '5174'}`);
+  return sized === url ? [url] : [sized, url];
+};

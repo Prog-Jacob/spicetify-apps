@@ -1,47 +1,50 @@
+import type { LibraryContents } from './library';
 import { NODE_TYPE, EDGE_TYPE } from '../constants';
-import { SPOTIFY_URI, toEpochMs, firstImageUrl } from '@shared/lib';
-import type { MusicGraph } from '../graph/music-graph';
-import type { EdgeType, EntityRef, TrackRef } from '../types/graph';
 import type { LibraryTrackItem, PlaylistItemDetail } from '@shared/types';
+import type { EdgeType, TrackRef, EntityRef, GraphNode } from '../types/graph';
+import { toEpochMs, SPOTIFY_URI, firstImageUrl, spotifyImageUrl } from '@shared/lib';
 
-export const rememberImage = (
-  images: Map<string, string> | undefined,
-  uri: string,
-  url?: string,
-): void => {
-  if (images && url && !images.has(uri)) images.set(uri, url);
+export const rememberImage = (images: Map<string, string>, uri: string, url?: string): void => {
+  const href = spotifyImageUrl(url);
+  if (href && !images.has(uri)) images.set(uri, href);
 };
 
 // Shared by the initial crawl and every expander, so entity→node/edge mapping never forks.
 export const ingestArtists = (
-  graph: MusicGraph,
+  { graph, images }: LibraryContents,
   from: string,
   edge: EdgeType,
   artists: EntityRef[] = [],
 ): void => {
-  for (const artist of artists) {
-    graph.addNode({ uri: artist.uri, type: NODE_TYPE.ARTIST, label: artist.name });
-    graph.addEdge(from, artist.uri, edge);
+  for (const { uri, name, image } of artists) {
+    graph.addNode({ uri, type: NODE_TYPE.ARTIST, label: name });
+    graph.addEdge(from, uri, edge);
+    rememberImage(images, uri, image);
   }
 };
 
-export const ingestAlbum = (graph: MusicGraph, artistUri: string, album: EntityRef): void => {
-  graph.addNode({ uri: album.uri, type: NODE_TYPE.ALBUM, label: album.name });
-  graph.addEdge(album.uri, artistUri, EDGE_TYPE.MADE_BY);
-};
-
-export const ingestAlbumTrack = (graph: MusicGraph, albumUri: string, track: TrackRef): void => {
-  graph.addNode({ uri: track.uri, type: NODE_TYPE.TRACK, label: track.name });
-  graph.addEdge(track.uri, albumUri, EDGE_TYPE.ON_ALBUM);
-  ingestArtists(graph, track.uri, EDGE_TYPE.PERFORMED_BY, track.artists);
-};
-
-// A track has no picture of its own: it shows the cover of the album it is on.
-export const ingestTrack = (
-  graph: MusicGraph,
-  track: LibraryTrackItem,
-  images?: Map<string, string>,
+export const ingestAlbum = (
+  { graph, images }: LibraryContents,
+  artistUri: string,
+  { uri, name, image }: EntityRef,
 ): void => {
+  graph.addNode({ uri, type: NODE_TYPE.ALBUM, label: name });
+  graph.addEdge(uri, artistUri, EDGE_TYPE.MADE_BY);
+  rememberImage(images, uri, image);
+};
+
+export const ingestAlbumTrack = (
+  library: LibraryContents,
+  albumUri: string,
+  track: TrackRef,
+): void => {
+  library.graph.addNode({ uri: track.uri, type: NODE_TYPE.TRACK, label: track.name });
+  library.graph.addEdge(track.uri, albumUri, EDGE_TYPE.ON_ALBUM);
+  ingestArtists(library, track.uri, EDGE_TYPE.PERFORMED_BY, track.artists);
+};
+
+export const ingestTrack = (library: LibraryContents, track: LibraryTrackItem): void => {
+  const { graph, images } = library;
   const cover = firstImageUrl(track.album?.images);
   graph.addNode({
     uri: track.uri,
@@ -55,33 +58,30 @@ export const ingestTrack = (
     graph.addEdge(track.uri, track.album.uri, EDGE_TYPE.ON_ALBUM);
     rememberImage(images, track.album.uri, cover);
   }
-  ingestArtists(graph, track.uri, EDGE_TYPE.PERFORMED_BY, track.artists);
+  ingestArtists(library, track.uri, EDGE_TYPE.PERFORMED_BY, track.artists);
 };
 
+const toCredits = (
+  type: typeof NODE_TYPE.ALBUM | typeof NODE_TYPE.ARTIST,
+  refs: readonly Partial<EntityRef>[],
+): GraphNode[] =>
+  refs.flatMap(({ uri, name }) =>
+    uri?.startsWith(`spotify:${type}:`) && name ? { uri, type, label: name } : [],
+  );
+
 export const ingestPlaylistTracks = (
-  graph: MusicGraph,
+  { graph, images }: LibraryContents,
   playlistUri: string,
   items: PlaylistItemDetail[],
-  images?: Map<string, string>,
 ): void => {
-  for (const item of items) {
-    if (!item.uri.startsWith(SPOTIFY_URI.TRACK)) continue;
-    graph.addNode({ uri: item.uri, type: NODE_TYPE.TRACK, label: item.name });
-    graph.addEdge(playlistUri, item.uri, EDGE_TYPE.CONTAINS);
-    const labels: Record<string, string> = {};
-    for (const ref of [item.album, ...(item.artists ?? [])]) {
-      if (ref?.uri && ref.name) labels[ref.uri] = ref.name;
-    }
-    graph.rememberTrackCredits(item.uri, {
-      labels,
-      artists: (item.artists ?? []).flatMap(({ uri }) =>
-        typeof uri === 'string' && uri.startsWith(SPOTIFY_URI.ARTIST) ? [uri] : [],
-      ),
-      album:
-        typeof item.album?.uri === 'string' && item.album.uri.startsWith('spotify:album:')
-          ? item.album.uri
-          : undefined,
-    });
-    rememberImage(images, item.uri, firstImageUrl(item.album?.images));
+  for (const { uri, name, album, artists = [] } of items) {
+    if (!uri.startsWith(SPOTIFY_URI.TRACK)) continue;
+    const credits = [
+      ...toCredits(NODE_TYPE.ALBUM, album ? [album] : []),
+      ...toCredits(NODE_TYPE.ARTIST, artists),
+    ];
+    graph.addNode({ uri, type: NODE_TYPE.TRACK, label: name, credits });
+    graph.addEdge(playlistUri, uri, EDGE_TYPE.CONTAINS);
+    rememberImage(images, uri, firstImageUrl(album?.images));
   }
 };

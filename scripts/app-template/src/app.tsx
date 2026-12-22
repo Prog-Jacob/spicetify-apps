@@ -50,7 +50,7 @@ const LikedSongsCounter = () => {
   switch (count.status) {
     case 'idle':
       return (
-        <ButtonPrimary className="self-start" onClick={start}>
+        <ButtonPrimary className="tw:self-start" onClick={start}>
           {t('likes.count')}
         </ButtonPrimary>
       );

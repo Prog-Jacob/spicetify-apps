@@ -5,79 +5,75 @@ import { PANEL_SURFACE } from '@ui/styles';
 import type { NodeType } from '../types/graph';
 import { PATH_DETOUR } from '../graph/paths-between';
 import { RemoveSplitButton } from './remove-type-menu';
+import type { GraphSelection } from '../hooks/use-graph-selection';
 import { Divider, ToggleChip, ActionButton, InlineSlider, SpicetifyIcon } from '@ui/components';
 
+/** One height and shape for every control, matching the chips' natural size. */
+const BAR_ITEM = 'tw:h-6.5 tw:rounded-full';
+
 type Props = {
-  count: number;
+  selection: GraphSelection;
   undoCount: number;
-  pathMode: boolean;
-  onTogglePath: () => void;
-  detour: number;
-  onDetourChange: (value: number) => void;
   removeTypes: NodeType[];
-  onRemove: (keep: Set<NodeType>) => void;
+  onRemove: (keep: ReadonlySet<NodeType>) => void;
   onUndo: () => void;
-  onClear: () => void;
 };
 
-const SelectionBar = ({
-  count,
-  undoCount,
-  pathMode,
-  onTogglePath,
-  detour,
-  onDetourChange,
-  removeTypes,
-  onRemove,
-  onUndo,
-  onClear,
-}: Props) => {
+const SelectionBar = ({ selection, undoCount, removeTypes, onRemove, onUndo }: Props) => {
+  const { pathMode, pathDetour } = selection;
+  const count = selection.marked.size;
   const canPath = count >= 2;
   return (
-    <div
-      className={cn(
-        'animate-fade-in-up flex max-w-full items-center gap-2 overflow-x-auto py-1.5 pe-1.5 ps-3.5',
-        PANEL_SURFACE,
-      )}
-    >
-      {undoCount > 0 && (
-        <ActionButton icon="skip-back" onClick={onUndo}>
-          {t('selection.undo', { count: undoCount })}
-        </ActionButton>
-      )}
+    <div className={cn('tw:animate-fade-in-up tw:flex tw:h-9 tw:max-w-full', PANEL_SURFACE)}>
+      {/* The fade sits inside the panel, so the panel's own edge stays whole. */}
+      <div className="tw:scroll-fade tw:scroll-fade-x tw:flex tw:min-w-0 tw:items-center tw:gap-2 tw:overflow-x-auto tw:whitespace-nowrap tw:pe-1 tw:ps-3.5">
+        {undoCount > 0 && (
+          <ActionButton icon="skip-back" onClick={onUndo} className={BAR_ITEM}>
+            {t('selection.undo', { count: undoCount })}
+          </ActionButton>
+        )}
+        {count > 0 && (
+          <>
+            <span className="tw:shrink-0 tw:text-xs tw:font-semibold tw:tabular-nums tw:text-spice-text">
+              {t('selection.count', { count })}
+            </span>
+            <Divider />
+          </>
+        )}
+        {canPath && (
+          <ToggleChip active={pathMode} onToggle={selection.togglePathMode} variant="outline">
+            <SpicetifyIcon icon="enhance" size={11} />
+            {t('selection.paths')}
+          </ToggleChip>
+        )}
+        {pathMode && (
+          <InlineSlider
+            className="tw:w-40 tw:shrink-0"
+            label={t('selection.detour')}
+            title={t('selection.detourHint')}
+            aria-label={t('selection.detourHint')}
+            value={pathDetour}
+            min={PATH_DETOUR.min}
+            max={PATH_DETOUR.max}
+            step={1}
+            valueLabel={t('selection.detourValue', { value: pathDetour })}
+            onChange={selection.setPathDetour}
+          />
+        )}
+        {count > 0 && (
+          <>
+            {canPath && <Divider />}
+            <RemoveSplitButton types={removeTypes} onRemove={onRemove} className={BAR_ITEM} />
+          </>
+        )}
+      </div>
       {count > 0 && (
-        <>
-          <span className="shrink-0 text-xs font-semibold tabular-nums text-spice-text">
-            {t('selection.count', { count })}
-          </span>
-          <Divider />
-        </>
-      )}
-      {canPath && (
-        <ToggleChip active={pathMode} onToggle={onTogglePath} variant="outline">
-          <SpicetifyIcon icon="enhance" size={11} />
-          {t('selection.paths')}
-        </ToggleChip>
-      )}
-      {pathMode && (
-        <InlineSlider
-          className="w-40"
-          label={t('selection.detour')}
-          aria-label={t('selection.detourHint')}
-          value={detour}
-          min={PATH_DETOUR.min}
-          max={PATH_DETOUR.max}
-          step={1}
-          valueLabel={t('selection.detourValue', { value: detour })}
-          onChange={onDetourChange}
+        <ActionButton
+          icon="x"
+          onClick={selection.clearMarks}
+          aria-label={t('selection.clear')}
+          className={cn(BAR_ITEM, 'tw:me-1 tw:w-6.5 tw:justify-center tw:self-center tw:px-0')}
         />
-      )}
-      {count > 0 && (
-        <>
-          {canPath && <Divider />}
-          <RemoveSplitButton types={removeTypes} onRemove={onRemove} />
-          <ActionButton icon="x" onClick={onClear} aria-label={t('selection.clear')} />
-        </>
       )}
     </div>
   );
