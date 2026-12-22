@@ -30,26 +30,27 @@
 
 - **Items** are your tracks, artists, albums, playlists, and the people you follow. Each one shows its real artwork.
 - **Links** are facts Spotify already stores: who plays a track, which album holds it, who made a playlist, what you saved.
-- **Size** grows with the number of links.
 
 ## Explore
 
-| To                       | Do this                                       |
-| ------------------------ | --------------------------------------------- |
-| Inspect an item          | Click it                                      |
-| Pull in its links        | Double-click it                               |
-| Pin it in place          | Drag it                                       |
-| Highlight its neighbours | Hover over it                                 |
-| Open it in Spotify       | Right-click it                                |
-| Select it for a path     | Shift-click it                                |
-| Zoom / pan               | Scroll or use +/&minus; / drag the background |
-| Jump to an item          | Type its name in search, then press Enter     |
+| To                      | Do this                                            |
+| ----------------------- | -------------------------------------------------- |
+| Inspect an item         | Click it                                           |
+| Pull in its links       | Double-click it                                    |
+| Pin it in place         | Drag it                                            |
+| Highlight its neighbors | Hover over it                                      |
+| Open it in Spotify      | Right-click it                                     |
+| Select it for a path    | Shift-click it                                     |
+| Zoom / pan              | Scroll or use +/&minus; / drag the background      |
+| Pan sideways            | Hold Shift and scroll                              |
+| Pan up and down         | Hold Command (Alt on Windows and Linux) and scroll |
+| Jump to an item         | Type its name in search, then press Enter          |
 
-The inspector shows an item's links by type. From there you can play, queue, open, expand, or show only its neighbourhood.
+The inspector shows an item's links by type. From there you can play, queue, open, expand, or show only its connections.
 
 **Liked Songs** is a playlist like any other. Double-click it to bring in your saved tracks.
 
-<img src="preview/graph.webp" width="100%" alt="Inspecting a node and focusing its neighborhood" />
+<img src="preview/graph.webp" width="100%" alt="An artist with only its connections shown" />
 
 ## Paths between items
 
@@ -59,11 +60,15 @@ The result is exact. An item stays only if a route passes through it without goi
 
 ## Profiles and shared music
 
-Under **View**, the profile pins show mutual follows in purple (**Friends**), outgoing follows in white (**Contacts**) and incoming follows in gray (**Ignored**). Your own pin is green. Zoom in on a profile to see the same color around its portrait. Click an arrow at the edge of the map to return to that profile.
+The people you follow and the people who follow you come in with their public playlists. **View &rarr; Profile markers** shows or hides the markers of **Mutual**, **Following** and **Followers**. Chips at the edge of the graph point to you and up to five of the nearest profiles off screen. Click a chip to go there.
 
-**Strongest connections** ranks direct connections by the tracks, artists, albums and playlists they share with you in the graph. Click a profile to compare it with your own, or Shift-click two profiles to compare them. Each shared category gets a highlighted example path in its own color. Two different tracks can match through the album or artist in their Spotify credits. Select a track to see examples from the same album, artist or playlist. **Deep Web** follows public profile connections beyond the first hop.
+Click a profile to see the music you share. One route lights up for each kind of music you share: playlist, track, album and artist. **Shared tracks by playlist** pairs your playlists with theirs. Hover a pair to show its route. Shift-click two profiles to compare them. Select a track to see related tracks from the same album, artist or playlist.
 
-![Profile pins and playlists in a sample library](preview/profile-map.webp)
+Select your own profile to see **Strongest connections**: the people who share the most music with you.
+
+**Load follow connections** shows which people you follow also follow each other. It reads one profile at a time. If Spotify stops the requests, the connections that loaded stay.
+
+![Profile markers and playlists in a sample library](preview/profile-map.webp)
 
 ![Shared music paths between two sample profiles](preview/shared-music-paths.webp)
 
@@ -83,7 +88,7 @@ Open **Controls** for three tabs.
 | **Color by cluster**    | Color each group of closely linked items                       |
 | **Collaborations**      | Show links between artists who work together                   |
 | **Hide dead ends**      | Hide items with fewer than two visible links                   |
-| **Added since**         | Show only items you saved after a date                         |
+| **Added since**         | Hide items you saved before a date                             |
 | **Expand visible**      | Pull in links for every visible item. You can cancel.          |
 | **Refresh library**     | Read your library again without a Spotify restart              |
 | **Release pins**        | Free every pinned item                                         |
@@ -97,7 +102,7 @@ Open **Controls** for three tabs.
 
 Sliders for **Repulsion**, **Link length**, **Gravity** and **Spacing** change the layout live. **Freeze** stops all movement. **Reset** sets the defaults again.
 
-Playlists group their tracks into bubbles. When a track appears in several playlists, it sits in the smallest one and keeps links to the others. **Spacing** adjusts the gaps within and between bubbles.
+Playlists group their tracks into bubbles. When a track appears in several playlists, it sits in the smallest one and keeps links to the others. Drag a bubble to move it as one. **Spacing** adjusts the gaps within and between bubbles.
 
 </details>
 
@@ -107,7 +112,6 @@ Playlists group their tracks into bubbles. When a track appears in several playl
 <br />
 
 - **Add** a profile, artist, album, or playlist. Paste its Spotify link or URI.
-- **Friends** and the profiles you follow come in by themselves, with their public playlists.
 - **Remove** an item. Items you can reach only through it go too. To keep a type, clear it under **Also remove connected**.
 - **Undo** a removal at once, or **Restore** the full branch later, with its links. Your own item always stays.
 
@@ -119,8 +123,7 @@ Playlists group their tracks into bubbles. When a track appears in several playl
 
 ## More
 
-- **Large libraries.** The graph uses WebGL when available. It hides overlapping labels as the map gets denser.
-- **Cover art.** Constellation loads visible artwork and caches up to 512 MiB locally. A close-up can use a cached thumbnail while offline.
+- **Large libraries.** The graph uses WebGL when available. It hides overlapping labels as the graph gets denser. **Expand visible** stops at about 100,000 items and keeps what loaded. After that, double-click an item to expand it.
 - **Fast return.** Your last graph opens at once. After 6 hours, the app reads your library again in the background and keeps your expansions.
 - **Your setup stays.** Pins, physics and view settings are kept between sessions.
 - **English and Arabic.** The app follows Spotify's language setting.
