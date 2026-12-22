@@ -1,5 +1,18 @@
 # @spicetify-apps/constellation
 
+## 2.0.0
+
+### Major Changes
+
+- New map: playlists and profiles group their music into bubbles
+- Shared music: select a person to see the playlists, tracks, albums and artists you have in common
+- Strongest connections: see who shares the most music with you
+- Profile markers tell mutual follows, following and followers apart
+- Load follow connections shows who follows whom among the people you follow
+- Large libraries stay smooth, now drawn with WebGL
+- Your added items and expansions stay after a library refresh
+- Thanks to @AlexanderDotH, who built the new map features and the WebGL speedup
+
 ## 1.3.0
 
 ### Minor Changes
