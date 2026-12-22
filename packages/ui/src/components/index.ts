@@ -7,6 +7,7 @@ export * from './slider';
 export * from './divider';
 export * from './artwork';
 export * from './progress';
+export * from './app-root';
 export * from './filter-bar';
 export * from './error-card';
 export * from './page-shell';

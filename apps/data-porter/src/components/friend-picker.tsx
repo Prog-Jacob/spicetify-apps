@@ -36,14 +36,14 @@ const FriendPicker = ({ value, disabled, onPick }: FriendPickerProps) => {
   if (!friends.length) return null;
 
   return (
-    <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
-      <legend className="mb-2 p-0">
+    <fieldset disabled={disabled} className="tw:m-0 tw:min-w-0 tw:border-0 tw:p-0">
+      <legend className="tw:mb-2 tw:p-0">
         <TextComponent variant="mesto" weight="bold" semanticColor="textSubdued">
           {t('export.friends')}
         </TextComponent>
       </legend>
       {/* padded so focus rings aren't clipped by the scroll box */}
-      <div className="-m-1 flex max-h-40 flex-wrap gap-2 overflow-y-auto p-1">
+      <div className="tw:-m-1 tw:flex tw:max-h-40 tw:flex-wrap tw:gap-2 tw:overflow-y-auto tw:p-1">
         {friends.map(({ uri, name, imageUrl }) => {
           const active = parseUserId(uri) === picked;
           return (
@@ -51,7 +51,7 @@ const FriendPicker = ({ value, disabled, onPick }: FriendPickerProps) => {
               key={uri}
               active={active}
               onToggle={() => onPick(active ? '' : uri)}
-              className="ps-1"
+              className="tw:ps-1"
             >
               <Artwork
                 src={imageUrl}
@@ -59,7 +59,7 @@ const FriendPicker = ({ value, disabled, onPick }: FriendPickerProps) => {
                 shape="circle"
                 fallback={<SpicetifyIcon icon="artist" size={12} />}
               />
-              <bdi className="max-w-48 truncate" title={name}>
+              <bdi className="tw:max-w-48 tw:truncate" title={name}>
                 {name}
               </bdi>
             </ToggleChip>

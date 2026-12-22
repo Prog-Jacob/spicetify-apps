@@ -1,6 +1,6 @@
 export { gql } from './graphql';
-export { cosmos } from './cosmos';
 export { getPlaylist } from './playlist';
+export { cosmos, RateLimitError } from './cosmos';
 export { resolveUriMetadata, type UriMeta } from './uri-metadata';
 export { listSocialGraph, type ProfileRef } from './social-graph';
 export { fetchRootlistPlaylists, type PlaylistRef } from './rootlist';

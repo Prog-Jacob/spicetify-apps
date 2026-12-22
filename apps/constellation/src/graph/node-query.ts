@@ -1,45 +1,43 @@
 import { bfs } from './traverse';
+import { pushTo } from '@shared/lib';
 import type { MusicGraph } from './music-graph';
-import type { NodeType, GraphNode, GraphEdge } from '../types/graph';
+import type { NodeType, GraphNode } from '../types/graph';
 
 const DEFAULT_LIMIT = 8;
 
 export type TimeBounds = { min: number; max: number };
 
-export const neighborhoodUris = (graph: MusicGraph, uri: string): Set<string> => {
-  const uris = new Set(graph.neighbors(uri).map((n) => n.uri));
-  uris.add(uri);
-  return uris;
+export const neighborhoodUris = (graph: MusicGraph, uri: string): Set<string> =>
+  new Set(graph.neighborUris(uri)).add(uri);
+
+export const countByType = (nodes: Iterable<Readonly<GraphNode>>): Map<NodeType, number> => {
+  const counts = new Map<NodeType, number>();
+  for (const { type } of nodes) counts.set(type, (counts.get(type) ?? 0) + 1);
+  return counts;
 };
 
-/** Stops at `cap`: callers ask whether a threshold is met, never for the true degree. */
-export const countVisibleNeighbors = (
+/** Whether `uri` links to at least `least` different visible nodes, `extraUris` included. */
+export const hasVisibleLinks = (
   graph: MusicGraph,
   uri: string,
   extraUris: readonly string[],
   isVisible: (node: GraphNode) => boolean,
-  cap: number,
-): number => {
-  const counted = new Set<string>();
-  const consider = (node: GraphNode | undefined): boolean => {
-    if (node && !counted.has(node.uri) && isVisible(node)) counted.add(node.uri);
-    return counted.size >= cap;
-  };
-  for (const neighbor of graph.neighbors(uri)) if (consider(neighbor)) return counted.size;
-  for (const extra of extraUris) if (consider(graph.node(extra))) return counted.size;
-  return counted.size;
+  least: number,
+): boolean => {
+  const seen = new Set<string>();
+  for (const uris of [graph.neighborUris(uri), extraUris])
+    for (const other of uris) {
+      if (isVisible(graph.node(other)!)) seen.add(other);
+      if (seen.size >= least) return true;
+    }
+  return false;
 };
 
-export const adjacencyOf = (links: GraphEdge[]): Map<string, string[]> => {
-  const byUri = new Map<string, string[]>();
-  const link = (from: string, to: string) => {
-    const list = byUri.get(from);
-    if (list) list.push(to);
-    else byUri.set(from, [to]);
-  };
+export const adjacencyOf = <T>(links: readonly { source: T; target: T }[]): Map<T, T[]> => {
+  const byUri = new Map<T, T[]>();
   for (const edge of links) {
-    link(edge.source, edge.target);
-    link(edge.target, edge.source);
+    pushTo(byUri, edge.source, edge.target);
+    pushTo(byUri, edge.target, edge.source);
   }
   return byUri;
 };
@@ -48,10 +46,10 @@ export const adjacencyOf = (links: GraphEdge[]): Map<string, string[]> => {
 export const reachableFrom = (
   graph: MusicGraph,
   roots: string[],
-  blocked?: ReadonlySet<string>,
+  blocked: ReadonlySet<string>,
 ): Set<string> => {
-  const anchors = roots.filter((uri) => graph.node(uri) && !blocked?.has(uri));
-  const neighborsOf = blocked?.size
+  const anchors = roots.filter((uri) => graph.node(uri) && !blocked.has(uri));
+  const neighborsOf = blocked.size
     ? (at: string) => [...graph.neighborUris(at)].filter((uri) => !blocked.has(uri))
     : (at: string) => graph.neighborUris(at);
   const reached = new Set<string>();

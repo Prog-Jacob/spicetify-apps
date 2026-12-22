@@ -18,18 +18,18 @@ export const PageShell = ({
   navButton,
   children,
 }: PageShellProps) => (
-  <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 pb-6 pt-16">
+  <div className="tw:mx-auto tw:flex tw:max-w-5xl tw:flex-col tw:gap-8 tw:px-6 tw:pb-6 tw:pt-16">
     {banner}
-    <header className="flex items-start justify-between gap-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="flex items-baseline gap-3">
+    <header className="tw:flex tw:items-start tw:justify-between tw:gap-4">
+      <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-2">
+        <div className="tw:flex tw:items-baseline tw:gap-3">
           <TextComponent as="h1" variant="canon" weight="bold">
             {title}
           </TextComponent>
           {version && (
             <span
               dir="ltr"
-              className="rounded bg-spice-card px-1.5 py-0.5 text-[11px] text-spice-subtext"
+              className="tw:rounded tw:bg-spice-card tw:px-1.5 tw:py-0.5 tw:text-[11px] tw:text-spice-subtext"
             >
               v{version}
             </span>
@@ -41,7 +41,7 @@ export const PageShell = ({
           </TextComponent>
         )}
       </div>
-      {navButton && <div className="shrink-0 pt-1">{navButton}</div>}
+      {navButton && <div className="tw:shrink-0 tw:pt-1">{navButton}</div>}
     </header>
     {children}
   </div>

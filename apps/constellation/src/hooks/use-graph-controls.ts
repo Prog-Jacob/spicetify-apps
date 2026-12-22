@@ -2,20 +2,11 @@ import { toggleInSet } from '@shared/lib';
 import { useMemo, useCallback } from 'react';
 import { ALL_NODE_TYPES } from '../constants';
 import type { NodeType } from '../types/graph';
-import { usePersistentState, type Codec } from '@shared/hooks';
+import { setCodec, usePersistentState } from '@shared/hooks';
+import { FOLLOW_GROUPS, type FollowGroup } from '../graph/follows';
 
-const typesCodec: Codec<Set<NodeType>> = {
-  parse: (raw) => {
-    const parsed: unknown = JSON.parse(raw);
-    const valid = Array.isArray(parsed)
-      ? parsed.filter((t): t is NodeType =>
-          (ALL_NODE_TYPES as readonly string[]).includes(t as string),
-        )
-      : ALL_NODE_TYPES;
-    return new Set(valid);
-  },
-  serialize: (set) => JSON.stringify([...set]),
-};
+const TYPES_CODEC = setCodec(ALL_NODE_TYPES);
+const FOLLOW_GROUPS_CODEC = setCodec(FOLLOW_GROUPS);
 
 export type LensKey = 'sizeByDegree' | 'colorByCluster' | 'showCollaborations' | 'connectedOnly';
 export type Lenses = Record<LensKey, boolean>;
@@ -24,7 +15,7 @@ export const useGraphControls = () => {
   const [visibleTypes, setVisibleTypes] = usePersistentState(
     'visibleTypes',
     new Set(ALL_NODE_TYPES),
-    typesCodec,
+    TYPES_CODEC,
   );
   const toggleType = useCallback(
     (type: NodeType) => setVisibleTypes((prev) => toggleInSet(prev, type)),
@@ -54,6 +45,15 @@ export const useGraphControls = () => {
   );
 
   const [since, setSince] = usePersistentState('since', 0);
+  const [hiddenGroups, setHiddenGroups] = usePersistentState(
+    'hiddenGroups',
+    new Set<FollowGroup>(),
+    FOLLOW_GROUPS_CODEC,
+  );
+  const toggleGroup = useCallback(
+    (group: FollowGroup) => setHiddenGroups((prev) => toggleInSet(prev, group)),
+    [setHiddenGroups],
+  );
 
   const resetFilters = useCallback(() => {
     setVisibleTypes(new Set(ALL_NODE_TYPES));
@@ -70,7 +70,11 @@ export const useGraphControls = () => {
     toggleLens,
     since,
     setSince,
+    hiddenGroups,
+    toggleGroup,
     resetFilters,
     filtersActive,
   };
 };
+
+export type GraphControls = ReturnType<typeof useGraphControls>;

@@ -1,23 +1,22 @@
 import { t } from '../i18n';
-import NodeRow from './node-row';
 import { NODE_TYPE } from '../constants';
+import PanelButton from './panel-button';
 import NodeTypeDot from './node-type-dot';
-import { monogram } from '../graph/node-style';
+import { monogram } from '../map/node-style';
+import CommonMusicSection from './common-music';
 import { RemoveMenu } from './remove-type-menu';
-import { cn, openUriInClient } from '@shared/lib';
+import { countByType } from '../graph/node-query';
+import type { GraphView } from '../graph/music-graph';
 import { FOCUS_RING, PANEL_SURFACE } from '@ui/styles';
-import type { GraphView } from '../hooks/use-graph-view';
+import { cn, pushTo, openUriInClient } from '@shared/lib';
 import type { NodeType, GraphNode } from '../types/graph';
+import React, { useRef, useMemo, useEffect } from 'react';
 import { useGraphPalette } from '../hooks/use-graph-palette';
-import React, { memo, useMemo, useRef, useEffect } from 'react';
-import {
-  Artwork,
-  IconButton,
-  TextComponent,
-  ButtonPrimary,
-  SpicetifyIcon,
-  ButtonSecondary,
-} from '@ui/components';
+import type { GraphExplorer } from '../hooks/use-graph-explorer';
+import type { GraphSelection } from '../hooks/use-graph-selection';
+import { Artwork, IconButton, SpicetifyIcon, TextComponent } from '@ui/components';
+import type { MatchRow, SelectionAnalysis } from '../hooks/use-selection-analysis';
+import InspectorSection, { NodeList, EmptyNote, TypeCounts } from './inspector-section';
 
 const NEIGHBOR_CAP = 120;
 
@@ -33,22 +32,18 @@ const ROUND = new Set<NodeType>([NODE_TYPE.USER, NODE_TYPE.ARTIST]);
 type Props = {
   node: GraphNode;
   view: GraphView;
-  image?: string;
+  analysis: SelectionAnalysis;
+  explorer: GraphExplorer;
+  selection: GraphSelection;
   expandable: boolean;
-  expanding: boolean;
-  focused: boolean;
-  pinned: boolean;
-  marked: boolean;
+  canLoadMatches: boolean;
   /** False for your own node, which roots the graph. */
   removable: boolean;
-  onExpand: (node: GraphNode) => void;
   onFocus: (node: GraphNode) => void;
   onSelect: (node: GraphNode) => void;
+  onSelectMatch: (node: GraphNode) => void;
   onToggleMark: (node: GraphNode) => void;
-  onClearFocus: () => void;
-  onUnpin: (node: GraphNode) => void;
   onRemove: (node: GraphNode, keep: ReadonlySet<NodeType>) => void;
-  onClose: () => void;
 };
 
 const NodeAvatar = ({ node, image }: { node: GraphNode; image?: string }) => {
@@ -58,109 +53,66 @@ const NodeAvatar = ({ node, image }: { node: GraphNode; image?: string }) => {
       src={image}
       size={48}
       shape={ROUND.has(node.type) ? 'circle' : 'square'}
-      className="shadow-md"
+      className="tw:shadow-md"
       fallback={
         <span
-          className="flex size-full items-center justify-center text-lg font-semibold"
-          style={{ backgroundColor: palette.color[node.type], color: palette.text }}
+          className="tw:flex tw:size-full tw:items-center tw:justify-center tw:text-lg tw:font-semibold"
+          style={{ backgroundColor: palette.color[node.type], color: palette.onAccent }}
         >
-          {monogram(node.label)}
+          {monogram(node.label, node.uri)}
         </span>
       }
     />
   );
 };
 
-const PanelButton = ({
-  icon,
-  label,
-  onClick,
-  disabled,
-  primary,
-}: {
-  icon: Spicetify.Icon;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  primary?: boolean;
-}) => {
-  const Button = primary ? ButtonPrimary : ButtonSecondary;
-  return (
-    <Button
-      buttonSize="sm"
-      iconLeading={() => <SpicetifyIcon icon={icon} size={14} />}
-      onClick={onClick}
-      disabled={disabled}
-    >
-      {label}
-    </Button>
-  );
-};
-
-const NeighborList = memo(
-  ({ neighbors, onSelect }: { neighbors: GraphNode[]; onSelect: (node: GraphNode) => void }) => {
-    const shown = neighbors.slice(0, NEIGHBOR_CAP);
-    const overflow = neighbors.length - shown.length;
-    return (
-      <>
-        <ul className="flex flex-col gap-0.5">
-          {shown.map((n) => (
-            <NodeRow
-              key={n.uri}
-              type={n.type}
-              label={n.label}
-              revealTag
-              onSelect={() => onSelect(n)}
-            />
-          ))}
-        </ul>
-        {overflow > 0 && (
-          <TextComponent variant="minuet" semanticColor="textSubdued">
-            {t('inspector.moreConnections', { count: overflow })}
-          </TextComponent>
-        )}
-      </>
-    );
-  },
-);
-NeighborList.displayName = 'NeighborList';
+const matchLines = ({ counts, via }: MatchRow) => [
+  [...counts]
+    // A line that wraps breaks between counts, never inside one.
+    .map(([type, count]) => t(`count.${type}`, { count }).replaceAll(' ', '\u00a0'))
+    .join(' · '),
+  ...(via ? [t('matches.via', { name: via.label })] : []),
+];
 
 const Inspector = ({
   node,
   view,
-  image,
+  analysis: { chain, relatedTracks, common, matches, hoverBridge },
+  explorer,
+  selection,
   expandable,
-  expanding,
-  focused,
-  pinned,
-  marked,
+  canLoadMatches,
   removable,
-  onExpand,
   onFocus,
   onSelect,
+  onSelectMatch,
   onToggleMark,
-  onClearFocus,
-  onUnpin,
   onRemove,
-  onClose,
 }: Props) => {
+  const image = explorer.library?.images.get(node.uri);
+  const expanding = explorer.expandingUri === node.uri;
+  const waiting = explorer.job !== null;
+  const marked = selection.marked.has(node.uri);
   const neighbors = useMemo(() => view.graph.neighbors(node.uri), [view, node]);
-  const breakdown = useMemo(() => {
-    const counts = new Map<NodeType, number>();
-    for (const n of neighbors) counts.set(n.type, (counts.get(n.type) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]);
-  }, [neighbors]);
+  const breakdown = useMemo(
+    () => [...countByType(neighbors)].sort((a, b) => b[1] - a[1]),
+    [neighbors],
+  );
   const playable = PLAYABLE.has(node.type);
+  // Two routes can end on one song, which then lists once with each route's link.
+  const related = useMemo(() => {
+    const vias = new Map<GraphNode, string[]>();
+    for (const { nodes } of relatedTracks) {
+      const [, item, other] = nodes;
+      pushTo(vias, other, t('matches.via', { name: item.label }));
+    }
+    return vias;
+  }, [relatedTracks]);
   const panelRef = useRef<HTMLElement>(null);
-  const openedFrom = useRef<Element | null>(null);
 
   useEffect(() => {
-    openedFrom.current = document.activeElement;
-    return () => {
-      const origin = openedFrom.current;
-      if (origin instanceof HTMLElement && origin.isConnected)
-        origin.focus({ preventScroll: true });
-    };
+    const opener = document.activeElement as HTMLElement | null;
+    return () => opener?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -173,28 +125,23 @@ const Inspector = ({
       ref={panelRef}
       tabIndex={-1}
       aria-label={node.label}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        onClose();
-      }}
       className={cn(
-        'animate-fade-in-up absolute bottom-16 end-3 top-14 z-20 flex w-80 flex-col overflow-hidden',
+        'tw:animate-fade-in-up tw:absolute tw:end-3 tw:top-14 tw:z-20 tw:flex tw:max-h-[calc(100%-7rem)] tw:w-[var(--inspector-fit)] tw:flex-col tw:overflow-hidden',
         PANEL_SURFACE,
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-spice-subtext/10 px-4 py-2.5">
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-spice-subtext">
-          <NodeTypeDot type={node.type} className="h-2 w-2" />
+      <header className="tw:flex tw:shrink-0 tw:items-center tw:justify-between tw:gap-2 tw:border-b tw:border-spice-subtext/10 tw:px-4 tw:py-2.5">
+        <span className="tw:flex tw:items-center tw:gap-1.5 tw:text-xs tw:font-semibold tw:text-spice-subtext">
+          <NodeTypeDot type={node.type} />
           {t(`type.${node.type}`)}
         </span>
-        <div className="flex items-center gap-1">
-          {focused && (
+        <div className="tw:flex tw:items-center tw:gap-1">
+          {selection.focusUri === node.uri && (
             <button
               type="button"
-              onClick={onClearFocus}
+              onClick={selection.clearFocus}
               className={cn(
-                'flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-spice-subtext transition-colors hover:text-spice-text',
+                'tw:flex tw:items-center tw:gap-1 tw:rounded-md tw:px-1.5 tw:py-0.5 tw:text-[11px] tw:font-medium tw:text-spice-subtext tw:transition-colors tw:hover:text-spice-text',
                 FOCUS_RING,
               )}
             >
@@ -205,18 +152,18 @@ const Inspector = ({
           <IconButton
             icon="x"
             label={t('inspector.close')}
-            onClick={onClose}
+            onClick={() => selection.select(null)}
             size={14}
-            className="size-7"
+            className="tw:size-7"
           />
         </div>
       </header>
 
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 [mask-image:linear-gradient(to_bottom,transparent,#000_16px,#000_calc(100%-16px),transparent)]">
-        <div className="flex items-start gap-3">
+      <div className="tw:scroll-fade tw:flex tw:min-h-0 tw:flex-col tw:gap-4 tw:overflow-y-auto tw:p-4">
+        <div className="tw:flex tw:items-start tw:gap-3">
           <NodeAvatar node={node} image={image} />
-          <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
-            <TextComponent as="h2" variant="alto" weight="bold">
+          <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-0.5 tw:pt-0.5">
+            <TextComponent as="h2" variant="alto" weight="bold" semanticColor="textBase">
               {node.label}
             </TextComponent>
             {node.addedAt && (
@@ -227,7 +174,7 @@ const Inspector = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="tw:flex tw:flex-wrap tw:gap-1.5">
           {playable && (
             <PanelButton
               primary
@@ -256,8 +203,8 @@ const Inspector = ({
             <PanelButton
               icon="plus-alt"
               label={expanding ? t('inspector.expanding') : t('inspector.expand')}
-              onClick={() => onExpand(node)}
-              disabled={expanding}
+              onClick={() => void explorer.expand(node)}
+              disabled={waiting}
             />
           )}
           {neighbors.length > 0 && (
@@ -272,8 +219,12 @@ const Inspector = ({
             label={marked ? t('inspector.unmark') : t('inspector.mark')}
             onClick={() => onToggleMark(node)}
           />
-          {pinned && (
-            <PanelButton icon="locked" label={t('inspector.unpin')} onClick={() => onUnpin(node)} />
+          {node.uri in explorer.pins && (
+            <PanelButton
+              icon="locked"
+              label={t('inspector.unpin')}
+              onClick={() => explorer.unpinNode(node.uri)}
+            />
           )}
           {removable && (
             <RemoveMenu
@@ -281,28 +232,71 @@ const Inspector = ({
               onRemove={(keep) => onRemove(node, keep)}
             />
           )}
-        </div>
-
-        <div className="flex flex-col gap-2 border-t border-spice-subtext/10 pt-3">
-          <span className="text-xs font-semibold text-spice-text">
-            {t('inspector.connections', { count: neighbors.length })}
-          </span>
-          {breakdown.length > 0 && (
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
-              {breakdown.map(([type, count]) => (
-                <span key={type} className="flex items-center gap-1.5 text-xs text-spice-subtext">
-                  <NodeTypeDot type={type} className="h-2 w-2" />
-                  {t(`count.${type}`, { count })}
-                </span>
-              ))}
-            </div>
+          {expandable && waiting && !expanding && (
+            <p className="tw:basis-full tw:text-xs tw:text-spice-subtext">{t('actions.busy')}</p>
           )}
         </div>
 
-        <NeighborList neighbors={neighbors} onSelect={onSelect} />
+        {matches && (
+          <InspectorSection title={t('matches.title')}>
+            {matches.length ? (
+              <NodeList
+                nodes={matches.map(({ profile }) => profile)}
+                label={t('matches.title')}
+                ordered
+                meta={(_, index) => matchLines(matches[index])}
+                onSelect={onSelectMatch}
+              />
+            ) : (
+              <EmptyNote canExpand={canLoadMatches} />
+            )}
+          </InspectorSection>
+        )}
+
+        {related.size > 0 && (
+          <InspectorSection title={t('inspector.relatedTracks')}>
+            <NodeList
+              nodes={[...related.keys()]}
+              meta={(node) => related.get(node)!}
+              onSelect={onSelect}
+            />
+          </InspectorSection>
+        )}
+
+        {/* Two profiles in a row are you and someone you follow, which the map already shows. */}
+        {chain.length > 2 && (
+          <InspectorSection title={t('inspector.socialPath')}>
+            <NodeList
+              nodes={chain.flatMap((uri) => view.graph.node(uri) ?? [])}
+              label={t('inspector.socialPath')}
+              ordered
+              onSelect={onSelect}
+            />
+          </InspectorSection>
+        )}
+
+        {common && (
+          <CommonMusicSection
+            {...common}
+            view={view}
+            onSelect={onSelect}
+            onHoverBridge={hoverBridge}
+          />
+        )}
+
+        {(!common || neighbors.length > 0) && (
+          <InspectorSection
+            key={node.uri}
+            collapsible={!!common}
+            title={t('inspector.connections', { count: neighbors.length })}
+          >
+            {breakdown.length > 0 && <TypeCounts counts={breakdown} />}
+            <NodeList nodes={neighbors} limit={NEIGHBOR_CAP} onSelect={onSelect} />
+          </InspectorSection>
+        )}
       </div>
     </aside>
   );
 };
 
-export default memo(Inspector);
+export default Inspector;

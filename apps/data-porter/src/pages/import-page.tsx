@@ -240,9 +240,9 @@ const ImportPage = () => {
 
       {state.step === 'preview' && (
         <>
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div className="flex flex-col gap-1">
+          <div className="tw:flex tw:flex-col tw:gap-4">
+            <div className="tw:flex tw:items-center tw:justify-between">
+              <div className="tw:flex tw:flex-col tw:gap-1">
                 <TextComponent variant="ballad" weight="bold">
                   {t('import.foundIn', { fileName: state.parsed.fileName })}
                 </TextComponent>

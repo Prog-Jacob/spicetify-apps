@@ -1,3 +1,17 @@
 @import '../../../../packages/shared/src/styles/spicetify-tailwind.css';
 @source "../../../../packages/ui/src";
 @source "..";
+
+/* Themes such as ShadeX make the header a window-drag region, which swallows clicks on the map. */
+body:has(.constellation-open) .main-topBar-container,
+body:has(.constellation-open) .main-topBar-container * {
+  -webkit-app-region: no-drag !important;
+}
+
+body:has(.constellation-open) .main-topBar-container {
+  pointer-events: none !important;
+}
+
+body:has(.constellation-open) .main-topBar-container :is(button, a, input, [role='button']) {
+  pointer-events: auto;
+}

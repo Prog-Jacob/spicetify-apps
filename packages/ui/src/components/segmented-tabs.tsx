@@ -20,16 +20,16 @@ type SegmentedTabsProps<T extends string> = {
 
 const STYLES = {
   inset: {
-    list: cn(INSET_SURFACE, 'flex gap-0.5 p-0.5'),
-    tab: 'flex-1 rounded-md px-2 py-1 text-xs font-semibold',
-    on: 'bg-spice-text/[0.10] text-spice-text shadow-sm shadow-spice-shadow/40',
-    off: 'text-spice-subtext hover:text-spice-text',
+    list: cn(INSET_SURFACE, 'tw:flex tw:gap-0.5 tw:p-0.5'),
+    tab: 'tw:flex-1 tw:rounded-md tw:px-2 tw:py-1 tw:text-xs tw:font-semibold',
+    on: 'tw:bg-spice-text/[0.10] tw:text-spice-text tw:shadow-sm tw:shadow-spice-shadow/40',
+    off: 'tw:text-spice-subtext tw:hover:text-spice-text',
   },
   pill: {
-    list: 'flex w-fit gap-1 rounded-full bg-spice-highlight/60 p-1',
-    tab: 'rounded-full px-4 py-1.5 text-sm font-medium',
-    on: 'bg-spice-text text-spice-main',
-    off: 'text-spice-subtext hover:bg-spice-highlight hover:text-spice-text',
+    list: 'tw:flex tw:w-fit tw:gap-1 tw:rounded-full tw:bg-spice-highlight/60 tw:p-1',
+    tab: 'tw:rounded-full tw:px-4 tw:py-1.5 tw:text-sm tw:font-medium',
+    on: 'tw:bg-spice-text tw:text-spice-main',
+    off: 'tw:text-spice-subtext tw:hover:bg-spice-highlight tw:hover:text-spice-text',
   },
 } as const;
 
@@ -79,7 +79,7 @@ export const SegmentedTabs = <T extends string>({
             disabled={disabled}
             onClick={() => onChange(segment.id)}
             className={cn(
-              'flex items-center justify-center gap-1.5 border border-transparent bg-transparent transition-colors disabled:pointer-events-none disabled:opacity-60',
+              'tw:flex tw:items-center tw:justify-center tw:gap-1.5 tw:border tw:border-transparent tw:bg-transparent tw:transition-colors tw:disabled:pointer-events-none tw:disabled:opacity-60',
               style.tab,
               FOCUS_RING,
               selected ? style.on : style.off,

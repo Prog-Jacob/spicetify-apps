@@ -5,7 +5,7 @@ export const Card = ({ className, ...props }: React.ComponentProps<'div'>) => (
   <div
     data-slot="card"
     className={cn(
-      'bg-spice-card text-spice-text flex flex-col gap-6 rounded-xl border border-spice-shadow/10 py-6 shadow-sm',
+      'tw:bg-spice-card tw:text-spice-text tw:flex tw:flex-col tw:gap-6 tw:rounded-xl tw:border tw:border-spice-shadow/10 tw:py-6 tw:shadow-sm',
       className,
     )}
     {...props}
@@ -13,5 +13,5 @@ export const Card = ({ className, ...props }: React.ComponentProps<'div'>) => (
 );
 
 export const CardContent = ({ className, ...props }: React.ComponentProps<'div'>) => (
-  <div data-slot="card-content" className={cn('px-6', className)} {...props} />
+  <div data-slot="card-content" className={cn('tw:px-6', className)} {...props} />
 );

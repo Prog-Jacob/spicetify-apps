@@ -97,11 +97,12 @@ Look here before you write a helper. If an app needs something generic, add it t
 | Read a playlist, profile or friends         | `getPlaylist`, `getProfile`, `listPublicPlaylists`, `listSocialGraph` |
 | Get names and images for URIs               | `resolveUriMetadata()`                                                |
 | Parse a link or URI                         | `parseSpotifyRef(input, types?)`, `parseUserId`                       |
-| Keep a setting                              | `usePersistentState(key, initial)`                                    |
+| Keep a setting                              | `usePersistentState(key, initial)`, with `setCodec(all)` for a set    |
+| Hold a value until slow work ends           | `useHeld(value, hold)`                                                |
 | Cache larger data                           | `idbStore(name)`                                                      |
 | Read the current route                      | `useLocationPath()`                                                   |
 | Use theme colors in JS or canvas            | `useThemeValue`, `cssVar`, `withAlpha`                                |
-| Show a toast                                | `notifyError(e, label)`, `notifyDone(msg)`                            |
+| Show a toast                                | `notifyError(e, label)`, `notifyWarning(msg)`, `notifyDone(msg)`      |
 | Get a message from `unknown`                | `errorMessage(e)`                                                     |
 
 **UI** (`@ui/components`): `PageShell`, `ErrorBoundary`, `UpdateBanner`, `ProgressCard`, `ResultCard`, `ErrorCard`, `WarningBanner`, `EmptyState`, `Dialog`, `Artwork`, `ButtonPrimary`/`Secondary`/`Tertiary`, `ActionButton`, `IconButton`, `ToggleChip`, `Input`, `SearchField`, `FilterBar`, `SegmentedTabs`, `SummaryTile`, `Slider`/`InlineSlider`/`SliderTrack`, `TextComponent`, `SpicetifyIcon`.
@@ -152,7 +153,13 @@ const en = {
 
 ## Styling
 
-Tailwind v4. Theme colors are `spice-*` classes, for example `text-spice-text` and `bg-spice-card`. Merge classes with `cn()`.
+Tailwind v4 with the `tw` prefix. Spotify keeps the CSS of every app you open, and the prefix keeps our classes apart from theirs.
+
+- Write each class as `tw:<class>`, with variants after the prefix: `tw:hover:underline`. A class in a plain string, such as a function argument, needs the prefix too.
+- Theme colors are `spice-*` classes, for example `tw:text-spice-text` and `tw:bg-spice-card`.
+- Merge classes with `cn()`.
+- Tailwind scans only the `@source` paths in the app's `src/styles/index.css`: the app's `src` and `packages/ui/src`. A class in any other folder needs its own `@source` line.
+- Base styles apply only inside the app root. The app's `src/index.tsx` exports `appRoot(App)` from `@ui/components`, and `Dialog` puts the same root class on its portal.
 
 > [!NOTE]
 > `pnpm dev` builds CSS once at startup. After you add a new class, run `pnpm build:app <app>` or restart `pnpm dev`.

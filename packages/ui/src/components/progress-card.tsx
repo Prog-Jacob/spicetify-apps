@@ -17,14 +17,14 @@ export const ProgressCard = ({ progress, onCancel }: ProgressCardProps) => {
   const percent = known ? Math.round((progress.current / progress.total) * 100) : undefined;
 
   return (
-    <Card className="animate-fade-in-up border-0 py-5">
-      <CardContent className="flex flex-col gap-3">
-        <div role="status" className="flex items-center justify-between gap-3">
-          <TextComponent variant="mesto" weight="bold" className="truncate">
+    <Card className="tw:animate-fade-in-up tw:border-0 tw:py-5">
+      <CardContent className="tw:flex tw:flex-col tw:gap-3">
+        <div role="status" className="tw:flex tw:items-center tw:justify-between tw:gap-3">
+          <TextComponent variant="mesto" weight="bold" className="tw:truncate">
             {t('progress.label', { label: progress.label })}
           </TextComponent>
           {known && (
-            <TextComponent variant="minuet" semanticColor="textSubdued" className="tabular-nums">
+            <TextComponent variant="minuet" semanticColor="textSubdued" className="tw:tabular-nums">
               {t('progress.counter', { current: progress.current, total: progress.total })}
             </TextComponent>
           )}
@@ -33,10 +33,10 @@ export const ProgressCard = ({ progress, onCancel }: ProgressCardProps) => {
         <Progress
           value={percent}
           aria-label={progress.label}
-          indicatorClassName="bg-gradient-to-r from-spice-button via-spice-button-active to-spice-button bg-[length:200%_100%] animate-shimmer rtl:[animation-direction:reverse]"
+          indicatorClassName="tw:bg-gradient-to-r tw:from-spice-button tw:via-spice-button-active tw:to-spice-button tw:bg-[length:200%_100%] tw:animate-shimmer tw:rtl:[animation-direction:reverse]"
         />
 
-        <ButtonTertiary onClick={onCancel} buttonSize="sm" className="self-start">
+        <ButtonTertiary onClick={onCancel} buttonSize="sm" className="tw:self-start">
           {t('cancel')}
         </ButtonTertiary>
       </CardContent>

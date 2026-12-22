@@ -27,7 +27,7 @@ const ConstellationApp = () => {
           title={t('app.loading')}
           subtitle={
             crawlPhase?.stage === 'profiles' && crawlPhase.total
-              ? t('app.loadingProfiles', { done: crawlPhase.done ?? 0, total: crawlPhase.total })
+              ? t('app.loadingProfiles', { done: crawlPhase.done, total: crawlPhase.total })
               : t('app.loadingSub')
           }
         />
@@ -37,9 +37,9 @@ const ConstellationApp = () => {
 
   return (
     <ErrorBoundary title={t('app.error')} onReset={recover}>
-      <div className="absolute inset-0 flex flex-col overflow-hidden">
-        <UpdateBanner className="shrink-0 px-3 pt-3" />
-        <div className="flex min-h-0 flex-1 overflow-hidden">{body()}</div>
+      <div className="constellation-open tw:absolute tw:inset-0 tw:flex tw:flex-col tw:overflow-hidden">
+        <UpdateBanner className="tw:shrink-0 tw:px-3 tw:pt-3" />
+        <div className="tw:flex tw:min-h-0 tw:flex-1 tw:overflow-hidden">{body()}</div>
       </div>
     </ErrorBoundary>
   );

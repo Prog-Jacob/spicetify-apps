@@ -21,11 +21,11 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
       aria-label={label}
       aria-pressed={active}
       className={cn(
-        'flex size-8 shrink-0 items-center justify-center border border-transparent bg-transparent text-spice-subtext transition-colors',
-        shape === 'round' ? 'rounded-full' : 'rounded-lg',
-        'hover:bg-spice-text/[0.1] hover:text-spice-text disabled:pointer-events-none disabled:opacity-40',
+        'tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center tw:border tw:border-transparent tw:bg-transparent tw:text-spice-subtext tw:transition-colors',
+        shape === 'round' ? 'tw:rounded-full' : 'tw:rounded-lg',
+        'tw:hover:bg-spice-text/[0.1] tw:hover:text-spice-text tw:disabled:pointer-events-none tw:disabled:opacity-40',
         FOCUS_RING,
-        active && 'bg-spice-button/20 text-spice-text',
+        active && 'tw:bg-spice-button/20 tw:text-spice-text',
         className,
       )}
       {...rest}

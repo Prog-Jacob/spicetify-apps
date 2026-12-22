@@ -34,23 +34,23 @@ export const UpdateBanner = ({ className }: { className?: string }) => {
 
   return (
     <div className={className}>
-      <div className="flex animate-fade-in-up items-center gap-3 overflow-hidden rounded-lg bg-spice-card py-2.5 pe-2.5 ps-0 text-spice-text">
-        <div className="w-1 shrink-0 self-stretch rounded-e-sm bg-spice-button" />
+      <div className="tw:flex tw:animate-fade-in-up tw:items-center tw:gap-3 tw:overflow-hidden tw:rounded-lg tw:bg-spice-card tw:py-2.5 tw:pe-2.5 tw:ps-0 tw:text-spice-text">
+        <div className="tw:w-1 tw:shrink-0 tw:self-stretch tw:rounded-e-sm tw:bg-spice-button" />
 
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-spice-button/20 text-spice-button">
+        <div className="tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:bg-spice-button/20 tw:text-spice-button">
           <SpicetifyIcon icon="download" size={16} />
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <TextComponent variant="mesto" className="truncate">
+        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-0.5">
+          <TextComponent variant="mesto" className="tw:truncate">
             {t('update.available', { appName: __APP_DISPLAY_NAME__ })}
           </TextComponent>
-          <Pill className="shrink-0 text-spice-subtext">
+          <Pill className="tw:shrink-0 tw:text-spice-subtext">
             <span dir="ltr">{`v${__APP_VERSION__} → v${update.version}`}</span>
           </Pill>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1">
           <ButtonSecondary
             buttonSize="sm"
             onClick={handleCopy}
@@ -66,7 +66,7 @@ export const UpdateBanner = ({ className }: { className?: string }) => {
             rel="noopener noreferrer"
             title={t('update.viewRelease')}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-spice-text no-underline transition-colors hover:bg-spice-highlight/20',
+              'tw:inline-flex tw:items-center tw:gap-1.5 tw:rounded-full tw:px-3 tw:py-1 tw:text-xs tw:font-semibold tw:text-spice-text tw:no-underline tw:transition-colors tw:hover:bg-spice-highlight/20',
               FOCUS_RING,
             )}
           >

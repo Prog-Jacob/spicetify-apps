@@ -1,7 +1,5 @@
 import { idbStore } from '@shared/lib';
-
-export type Point = { x: number; y: number };
-export type PinnedPositions = Record<string, Point>;
+import type { PinnedPositions } from '../types/graph';
 
 /**
  * What you personally hid (`hidden`) and what anchors the graph besides your own node (`seeds`:
@@ -85,4 +83,5 @@ export const loadSession = async (): Promise<ExplorerSession> => {
   return normalizeSession(raw, me?.uri);
 };
 
-export const persistSession = (session: ExplorerSession): Promise<void> => store.set(KEY, session);
+export const persistSession = (session: ExplorerSession): Promise<void> =>
+  store.set(KEY, session).catch(() => {});

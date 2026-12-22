@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { rovingIndex } from '@ui/lib';
 import { NodeRowContent } from './node-row';
 import { SearchField } from '@ui/components';
 import type { GraphNode } from '../types/graph';
@@ -37,7 +38,7 @@ const NodeSearchBox = ({ nodes, onPick }: Props) => {
     close();
   };
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       if (showList) {
         e.preventDefault();
@@ -46,23 +47,19 @@ const NodeSearchBox = ({ nodes, onPick }: Props) => {
       return;
     }
     if (!results.length) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setOpen(true);
-      setActive((activeIndex + 1) % results.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setOpen(true);
-      setActive((activeIndex - 1 + results.length) % results.length);
-    } else if (e.key === 'Enter') {
+    if (e.key === 'Enter') {
       e.preventDefault();
       pick(results[activeIndex]);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOpen(true);
+      setActive(rovingIndex(e, activeIndex, results.length));
     }
   };
 
   return (
     <div
-      className="relative"
+      className="tw:relative"
       onFocus={() => setOpen(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
@@ -73,9 +70,10 @@ const NodeSearchBox = ({ nodes, onPick }: Props) => {
         onChange={retype}
         onClear={close}
         placeholder={t('controls.search')}
+        className="tw:h-9"
         role="combobox"
         aria-expanded={showList}
-        aria-controls={listId}
+        aria-controls={showList ? listId : undefined}
         aria-activedescendant={showList && results.length ? `${listId}-${activeIndex}` : undefined}
         aria-autocomplete="list"
         onKeyDown={onKeyDown}
@@ -86,15 +84,18 @@ const NodeSearchBox = ({ nodes, onPick }: Props) => {
           role="listbox"
           // Keep focus in the field so a click selects instead of blurring the popup shut first.
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-spice-subtext/20 bg-spice-card/95 shadow-xl backdrop-blur"
+          // The card-colored haze below fades out the dock rows the list cuts, so it ends in a gap.
+          className="tw:absolute tw:inset-x-0 tw:top-full tw:z-20 tw:mt-1 tw:overflow-hidden tw:rounded-xl tw:border tw:border-spice-subtext/20 tw:bg-spice-card/95 tw:shadow-[0_20px_25px_-5px_rgb(0_0_0/0.1),0_16px_16px_var(--spice-card)] tw:backdrop-blur"
         >
           {results.length === 0 ? (
-            <li className="px-3 py-2.5 text-xs text-spice-subtext/70">{t('controls.noMatches')}</li>
+            <li className="tw:px-3 tw:py-2.5 tw:text-xs tw:text-spice-subtext/70">
+              {t('controls.noMatches')}
+            </li>
           ) : (
             <>
               <li
                 aria-hidden
-                className="px-3 pb-1 pt-2 text-[11px] font-semibold text-spice-subtext/70"
+                className="tw:px-3 tw:pb-1 tw:pt-2 tw:text-[11px] tw:font-semibold tw:text-spice-subtext/70"
               >
                 {t('controls.topResults', { count: results.length })}
               </li>
@@ -106,11 +107,11 @@ const NodeSearchBox = ({ nodes, onPick }: Props) => {
                   aria-selected={i === activeIndex}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(node)}
-                  className={`group flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-start ${
-                    i === activeIndex ? 'bg-spice-highlight/20' : ''
+                  className={`tw:group tw:flex tw:cursor-pointer tw:items-center tw:gap-2.5 tw:px-3 tw:py-1.5 tw:text-start ${
+                    i === activeIndex ? 'tw:bg-spice-text/[0.08]' : ''
                   }`}
                 >
-                  <NodeRowContent type={node.type} label={node.label} />
+                  <NodeRowContent node={node} />
                 </li>
               ))}
             </>

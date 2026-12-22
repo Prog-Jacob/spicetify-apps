@@ -15,12 +15,12 @@ export const EmptyState = ({ title, subtitle, art, action, className }: EmptySta
   <div
     role="status"
     className={cn(
-      'flex h-full w-full flex-col items-center justify-center gap-4 px-8 text-center',
+      'tw:flex tw:h-full tw:w-full tw:flex-col tw:items-center tw:justify-center tw:gap-4 tw:px-8 tw:text-center',
       className,
     )}
   >
     {art && <div aria-hidden>{art}</div>}
-    <div className="flex max-w-sm flex-col gap-2">
+    <div className="tw:flex tw:max-w-sm tw:flex-col tw:gap-2">
       <TextComponent as="h2" variant="alto" weight="bold">
         {title}
       </TextComponent>

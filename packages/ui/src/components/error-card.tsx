@@ -15,7 +15,7 @@ export const ErrorCard = ({ title, warnings = [], onRetry }: ErrorCardProps) => 
     variant="error"
     title={title}
     role="alert"
-    className="bg-spice-notification-error/10"
+    className="tw:bg-spice-notification-error/10"
     actions={
       onRetry && (
         <ButtonPrimary onClick={onRetry} buttonSize="md">

@@ -2,7 +2,8 @@ import { t } from '../i18n';
 import { cn } from '@shared/lib';
 import { usePersistentState } from '@shared/hooks';
 import { FOCUS_RING, PANEL_SURFACE } from '@ui/styles';
-import type { SweepProgress } from '../hooks/use-expand-all';
+import type { CrawlPhase } from '../services/library-crawler';
+import type { SweepProgress } from '../hooks/use-library-sweep';
 import React, { useRef, createContext, type ReactNode } from 'react';
 import {
   IconButton,
@@ -21,28 +22,61 @@ const panelId = (id: TabId) => `dock-panel-${id}`;
 export const PanelVisible = createContext(true);
 
 type Props = {
+  /** The help card takes the dock's place, so its controls leave the tab order. */
+  hidden: boolean;
+  collapsed: boolean;
+  onCollapse: (collapsed: boolean) => void;
   nodeCount: number;
   linkCount: number;
-  progress: SweepProgress | null;
-  onCancelExpandAll: () => void;
+  progress: SweepProgress | CrawlPhase | null;
+  onCancelJob?: () => void;
   view: ReactNode;
   physics: ReactNode;
   nodes: ReactNode;
 };
 
-const SweepStatus = ({ progress, onCancel }: { progress: SweepProgress; onCancel: () => void }) => (
-  <div className="flex items-center gap-2">
-    <span role="status" className="text-xs tabular-nums text-spice-subtext">
-      {t('actions.expanding', { done: progress.done, total: progress.total })}
-    </span>
-    <ActionButton icon="x" onClick={onCancel}>
-      {t('actions.cancel')}
-    </ActionButton>
-  </div>
-);
+const JobStatus = ({
+  progress,
+  onCancel,
+}: {
+  progress: SweepProgress | CrawlPhase;
+  onCancel?: () => void;
+}) => {
+  const label = t(`job.${progress.stage}`);
+  return (
+    <>
+      <span
+        role="status"
+        className="tw:flex tw:min-w-0 tw:flex-1 tw:gap-1.5 tw:text-xs tw:font-medium tw:text-spice-subtext"
+      >
+        <span title={label} className="tw:truncate">
+          {label}
+        </span>
+        {progress.total > 0 && (
+          <span className="tw:shrink-0 tw:tabular-nums">
+            {t.number(progress.done)}/{t.number(progress.total)}
+          </span>
+        )}
+      </span>
+      {onCancel && (
+        <ActionButton onClick={onCancel} className="tw:h-7">
+          {t('actions.cancel')}
+        </ActionButton>
+      )}
+    </>
+  );
+};
 
-const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...panels }: Props) => {
-  const [collapsed, setCollapsed] = usePersistentState('dockCollapsed', false);
+const ControlDock = ({
+  hidden,
+  collapsed,
+  onCollapse,
+  nodeCount,
+  linkCount,
+  progress,
+  onCancelJob,
+  ...panels
+}: Props) => {
   const [tab, setTab] = usePersistentState<TabId>('dockTab', 'view');
   const segments: Segment<TabId>[] = TAB_IDS.map((id) => ({ id, label: t(`dock.${id}`) }));
 
@@ -50,18 +84,19 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
   const collapseRef = useRef<HTMLButtonElement>(null);
   // the clicked toggle hides itself, so focus follows to its counterpart
   const toggle = (next: boolean) => {
-    setCollapsed(next);
+    onCollapse(next);
     requestAnimationFrame(() => (next ? expandRef : collapseRef).current?.focus());
   };
-  const sweep = progress && <SweepStatus progress={progress} onCancel={onCancelExpandAll} />;
+  // A running job takes the summary's place, so the dock keeps its height.
+  const status = progress && <JobStatus progress={progress} onCancel={onCancelJob} />;
 
   return (
     <>
       <div
         className={cn(
-          'flex flex-col gap-2 self-start',
-          progress && 'w-full',
-          !collapsed && 'hidden',
+          'tw:flex tw:flex-col tw:gap-2 tw:self-start',
+          progress && 'tw:w-full',
+          (hidden || !collapsed) && 'tw:hidden',
         )}
       >
         <button
@@ -70,7 +105,7 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
           aria-expanded={false}
           onClick={() => toggle(false)}
           className={cn(
-            'flex items-center gap-2 self-start px-3 py-2 text-xs font-medium text-spice-text',
+            'tw:flex tw:h-9 tw:items-center tw:gap-2 tw:self-start tw:px-3 tw:text-xs tw:font-medium tw:text-spice-subtext tw:transition-colors tw:hover:text-spice-text',
             PANEL_SURFACE,
             FOCUS_RING,
           )}
@@ -78,14 +113,26 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
           <SpicetifyIcon icon="list-view" size={14} />
           {t('dock.title')}
         </button>
-        {collapsed && sweep && <div className={cn('px-3 py-2', PANEL_SURFACE)}>{sweep}</div>}
+        {status && (
+          <div className={cn('tw:flex tw:items-center tw:gap-2 tw:px-3 tw:py-2', PANEL_SURFACE)}>
+            {status}
+          </div>
+        )}
       </div>
 
-      <div className={cn('flex min-h-0 flex-1 flex-col', PANEL_SURFACE, collapsed && 'hidden')}>
-        <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-2.5 pt-3">
-          <span className="text-xs font-medium tabular-nums text-spice-subtext">
-            {t('scale.summary', { nodes: nodeCount, links: linkCount })}
-          </span>
+      <div
+        className={cn(
+          'tw:flex tw:min-h-0 tw:flex-1 tw:flex-col',
+          PANEL_SURFACE,
+          (hidden || collapsed) && 'tw:hidden',
+        )}
+      >
+        <div className="tw:flex tw:shrink-0 tw:items-center tw:justify-between tw:gap-2 tw:px-3.5 tw:pb-2.5 tw:pt-3">
+          {status ?? (
+            <span className="tw:text-xs tw:font-medium tw:tabular-nums tw:text-spice-subtext">
+              {t('scale.summary', { nodes: nodeCount, links: linkCount })}
+            </span>
+          )}
           <IconButton
             ref={collapseRef}
             icon="minimize"
@@ -93,13 +140,11 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
             aria-expanded
             onClick={() => toggle(true)}
             size={13}
-            className="size-7"
+            className="tw:size-7"
           />
         </div>
 
-        {!collapsed && sweep && <div className="shrink-0 px-3.5 pb-2.5">{sweep}</div>}
-
-        <div className="shrink-0 px-3.5 pb-3">
+        <div className="tw:shrink-0 tw:px-3.5 tw:pb-3">
           <SegmentedTabs
             segments={segments}
             active={tab}
@@ -109,7 +154,7 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
           />
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
           {TAB_IDS.map((id) => (
             <div
               key={id}
@@ -117,9 +162,9 @@ const ControlDock = ({ nodeCount, linkCount, progress, onCancelExpandAll, ...pan
               role="tabpanel"
               aria-labelledby={`${panelId(id)}-tab`}
               hidden={tab !== id}
-              className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-3.5"
+              className="tw:scroll-fade tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:px-3.5 tw:pb-3.5"
             >
-              <PanelVisible.Provider value={!collapsed && tab === id}>
+              <PanelVisible.Provider value={!hidden && !collapsed && tab === id}>
                 {panels[id]}
               </PanelVisible.Provider>
             </div>

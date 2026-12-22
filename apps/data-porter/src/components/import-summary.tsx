@@ -1,4 +1,5 @@
 import { cn } from '@shared/lib';
+import { TILE_GRID } from '@ui/styles';
 import { LOG_STATUS } from '../constants';
 import { t, type MessageKey } from '../i18n';
 import React, { useMemo, useState } from 'react';
@@ -23,17 +24,17 @@ const STATUS_CONFIG: Record<
 > = {
   [LOG_STATUS.OK]: {
     icon: 'check-alt-fill',
-    colorClass: 'text-spice-button',
+    colorClass: 'tw:text-spice-button',
     labelKey: 'summary.succeeded',
   },
   [LOG_STATUS.SKIPPED]: {
     icon: 'minus',
-    colorClass: 'text-spice-subtext',
+    colorClass: 'tw:text-spice-subtext',
     labelKey: 'summary.skipped',
   },
   [LOG_STATUS.ERROR]: {
     icon: 'x',
-    colorClass: 'text-spice-notification-error',
+    colorClass: 'tw:text-spice-notification-error',
     labelKey: 'summary.failed',
   },
 };
@@ -107,7 +108,7 @@ const ImportSummary = ({ result, onImportAgain, onGoToExport }: ImportSummaryPro
       }
     >
       {tiles.length > 0 && (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
+        <div className={TILE_GRID}>
           {tiles.map(({ status, labelKey, icon, colorClass, count }, i) => (
             <SummaryTile
               key={status}
@@ -127,7 +128,7 @@ const ImportSummary = ({ result, onImportAgain, onGoToExport }: ImportSummaryPro
       )}
 
       {result.log.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <div className="tw:flex tw:flex-col tw:gap-2">
           {showFilterBar && (
             <FilterBar
               value={filterText}
@@ -137,7 +138,7 @@ const ImportSummary = ({ result, onImportAgain, onGoToExport }: ImportSummaryPro
             />
           )}
           <div
-            className="overflow-y-auto rounded-lg bg-spice-highlight/20"
+            className="tw:overflow-y-auto tw:rounded-lg tw:bg-spice-highlight/20"
             style={{ maxHeight: 'min(20rem, 40vh)' }}
             role="list"
           >
@@ -156,11 +157,11 @@ const ImportSummary = ({ result, onImportAgain, onGoToExport }: ImportSummaryPro
 const LogEntry = React.memo(({ entry }: { entry: ImportResult['log'][number] }) => {
   const { icon, colorClass, labelKey } = STATUS_CONFIG[entry.status];
   return (
-    <div role="listitem" className="flex items-start gap-2.5 px-4 py-2">
-      <SpicetifyIcon icon={icon} size={14} className={cn('mt-0.5 shrink-0', colorClass)} />
-      <div className="flex min-w-0 flex-col">
+    <div role="listitem" className="tw:flex tw:items-start tw:gap-2.5 tw:px-4 tw:py-2">
+      <SpicetifyIcon icon={icon} size={14} className={cn('tw:mt-0.5 tw:shrink-0', colorClass)} />
+      <div className="tw:flex tw:min-w-0 tw:flex-col">
         <TextComponent variant="mesto">
-          <span className="sr-only">{t(labelKey)}: </span>
+          <span className="tw:sr-only">{t(labelKey)}: </span>
           {entry.label}
         </TextComponent>
         {entry.detail && (

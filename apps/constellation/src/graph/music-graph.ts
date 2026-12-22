@@ -1,22 +1,15 @@
-import type { GraphNode, GraphEdge, EdgeType } from '../types/graph';
+import { EDGE_TYPE } from '../constants';
+import type { EdgeType, GraphNode, GraphEdge } from '../types/graph';
 
-const edgeKey = (source: string, target: string, type: EdgeType) =>
-  source < target ? `${type}:${source}|${target}` : `${type}:${target}|${source}`;
-
-const EMPTY: ReadonlySet<string> = new Set();
-
-const addTo = <T>(index: Map<string, Set<T>>, key: string, value: T): void => {
-  const set = index.get(key);
-  if (set) set.add(value);
-  else index.set(key, new Set([value]));
-};
+/** The graph mutates in place, so its identity can't key a memo; this handle is new per revision. */
+export type GraphView = { readonly graph: MusicGraph };
 
 /** Typed multigraph of entities, deduped by URI, with an adjacency index. Holds no view state, so it's safe to persist. */
 export class MusicGraph {
   private readonly nodeByUri = new Map<string, GraphNode>();
-  private readonly edgeByKey = new Map<string, GraphEdge>();
-  private readonly adjacency = new Map<string, Set<string>>();
-  private readonly edgeKeysByNode = new Map<string, Set<string>>();
+  private readonly allEdges = new Set<GraphEdge>();
+  // Both ends of a pair file the same list: every edge between them, one per type.
+  private readonly between = new Map<string, Map<string, GraphEdge[]>>();
 
   // Spotify data can omit a name, and every label consumer needs a string.
   addNode(node: GraphNode): void {
@@ -32,29 +25,40 @@ export class MusicGraph {
     if (node) this.nodeByUri.set(uri, { ...node, label });
   }
 
-  addEdge(source: string, target: string, type: EdgeType): void {
+  addEdge(source: string, target: string, type: EdgeType, reciprocal?: true): void {
     if (source === target) return;
     if (!this.nodeByUri.has(source) || !this.nodeByUri.has(target)) return;
-    const key = edgeKey(source, target, type);
-    if (this.edgeByKey.has(key)) return;
-    this.edgeByKey.set(key, { source, target, type });
-    addTo(this.adjacency, source, target);
-    addTo(this.adjacency, target, source);
-    addTo(this.edgeKeysByNode, source, key);
-    addTo(this.edgeKeysByNode, target, key);
+    const edges = this.between.get(source)?.get(target) ?? [];
+    const existing = edges.find((edge) => edge.type === type);
+    if (existing) {
+      if (type === EDGE_TYPE.FOLLOWS && (reciprocal || existing.source !== source))
+        existing.reciprocal = true;
+      return;
+    }
+    const edge: GraphEdge = { source, target, type };
+    if (reciprocal) edge.reciprocal = true;
+    this.allEdges.add(edge);
+    if (edges.push(edge) > 1) return;
+    this.file(source, target, edges);
+    this.file(target, source, edges);
   }
 
-  removeNode(uri: string): void {
-    if (!this.nodeByUri.delete(uri)) return;
-    for (const key of this.edgeKeysByNode.get(uri) ?? []) {
-      const edge = this.edgeByKey.get(key);
-      if (!edge) continue;
-      this.edgeByKey.delete(key);
-      this.edgeKeysByNode.get(edge.source === uri ? edge.target : edge.source)?.delete(key);
-    }
-    this.edgeKeysByNode.delete(uri);
-    for (const other of this.adjacency.get(uri) ?? []) this.adjacency.get(other)?.delete(uri);
-    this.adjacency.delete(uri);
+  edge(source: string, target: string, type: EdgeType): Readonly<GraphEdge> | undefined {
+    return this.between
+      .get(source)
+      ?.get(target)
+      ?.find((edge) => edge.type === type);
+  }
+
+  removeEdge(source: string, target: string, type: EdgeType): void {
+    const edges = this.between.get(source)?.get(target) ?? [];
+    const at = edges.findIndex((edge) => edge.type === type);
+    if (at < 0) return;
+    this.allEdges.delete(edges[at]);
+    edges.splice(at, 1);
+    if (edges.length) return;
+    this.between.get(source)?.delete(target);
+    this.between.get(target)?.delete(source);
   }
 
   node(uri: string): Readonly<GraphNode> | undefined {
@@ -62,20 +66,19 @@ export class MusicGraph {
   }
 
   neighborUris(uri: string): Iterable<string> {
-    return this.adjacency.get(uri) ?? EMPTY;
+    return this.between.get(uri)?.keys() ?? [];
+  }
+
+  *edgesOf(uri: string): IterableIterator<Readonly<GraphEdge>> {
+    for (const edges of this.between.get(uri)?.values() ?? []) yield* edges;
   }
 
   neighbors(uri: string): Readonly<GraphNode>[] {
-    const out: GraphNode[] = [];
-    for (const other of this.adjacency.get(uri) ?? []) {
-      const node = this.nodeByUri.get(other);
-      if (node) out.push(node);
-    }
-    return out;
+    return Array.from(this.neighborUris(uri), (other) => this.nodeByUri.get(other)!);
   }
 
   degree(uri: string): number {
-    return this.adjacency.get(uri)?.size ?? 0;
+    return this.between.get(uri)?.size ?? 0;
   }
 
   nodes(): Readonly<GraphNode>[] {
@@ -83,24 +86,16 @@ export class MusicGraph {
   }
 
   links(): GraphEdge[] {
-    return [...this.edgeByKey.values()];
+    return [...this.allEdges];
   }
 
   get size(): number {
     return this.nodeByUri.size;
   }
 
-  get linkCount(): number {
-    return this.edgeByKey.size;
+  private file(from: string, to: string, edges: GraphEdge[]): void {
+    const others = this.between.get(from);
+    if (others) others.set(to, edges);
+    else this.between.set(from, new Map([[to, edges]]));
   }
 }
-
-// The live view analyses run on, so hidden nodes never reach community or block-cut detection.
-export const subgraph = (graph: MusicGraph, keep: ReadonlySet<string>): MusicGraph => {
-  const sub = new MusicGraph();
-  for (const node of graph.nodes()) if (keep.has(node.uri)) sub.addNode(node);
-  for (const edge of graph.links())
-    if (keep.has(edge.source) && keep.has(edge.target))
-      sub.addEdge(edge.source, edge.target, edge.type);
-  return sub;
-};

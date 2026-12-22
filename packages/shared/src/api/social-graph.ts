@@ -4,7 +4,7 @@ import { getFollowers, getFollowing, type ProfileEntry } from './profile-view';
 export type ProfileRef = { uri: string; name: string; imageUrl?: string };
 
 /** `friends` is everyone in either list, once each. */
-type SocialGraph = { following: ProfileRef[]; followers: ProfileRef[]; friends: ProfileRef[] };
+type SocialGraph = { following?: ProfileRef[]; followers?: ProfileRef[]; friends: ProfileRef[] };
 
 const toProfileRefs = (entries: ProfileEntry[]): ProfileRef[] => {
   const byUri = new Map<string, ProfileRef>();
@@ -23,13 +23,13 @@ const toProfileRefs = (entries: ProfileEntry[]): ProfileRef[] => {
 export const listSocialGraph = async (): Promise<SocialGraph> => {
   const me = await Spicetify.Platform.UserAPI.getUser();
   const id = me?.uri ? parseUserId(me.uri) : '';
-  if (!id) return { following: [], followers: [], friends: [] };
+  if (!id) return { friends: [] };
 
   const [following, followers] = await Promise.allSettled([getFollowing(id), getFollowers(id)]);
   if (following.status === 'rejected' && followers.status === 'rejected') throw following.reason;
 
-  const out = toProfileRefs(following.status === 'fulfilled' ? following.value : []);
-  const ins = toProfileRefs(followers.status === 'fulfilled' ? followers.value : []);
-  const friends = [...new Map([...out, ...ins].map((p) => [p.uri, p])).values()];
+  const out = following.status === 'fulfilled' ? toProfileRefs(following.value) : undefined;
+  const ins = followers.status === 'fulfilled' ? toProfileRefs(followers.value) : undefined;
+  const friends = [...new Map([...(out ?? []), ...(ins ?? [])].map((p) => [p.uri, p])).values()];
   return { following: out, followers: ins, friends };
 };

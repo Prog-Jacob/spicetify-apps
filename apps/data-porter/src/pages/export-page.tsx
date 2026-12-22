@@ -123,9 +123,9 @@ const ExportPage = ({ onGoToImport }: ExportPageProps) => {
         aria-labelledby={`${panelId(MODE.MY_DATA)}-tab`}
         hidden={mode !== MODE.MY_DATA}
       >
-        <div className="flex flex-col gap-8">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
+        <div className="tw:flex tw:flex-col tw:gap-8">
+          <div className="tw:flex tw:flex-col tw:gap-4">
+            <div className="tw:flex tw:items-center tw:justify-between">
               <TextComponent variant="alto" weight="bold">
                 {t('export.whatToInclude')}
               </TextComponent>
@@ -164,8 +164,8 @@ const ExportPage = ({ onGoToImport }: ExportPageProps) => {
         aria-labelledby={`${panelId(MODE.OTHER_USER)}-tab`}
         hidden={mode !== MODE.OTHER_USER}
       >
-        <div className="flex flex-col gap-8">
-          <div className="flex flex-col gap-3">
+        <div className="tw:flex tw:flex-col tw:gap-8">
+          <div className="tw:flex tw:flex-col tw:gap-3">
             <TextComponent variant="alto" weight="bold">
               {t('export.spotifyProfile')}
             </TextComponent>

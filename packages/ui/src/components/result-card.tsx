@@ -17,11 +17,11 @@ export const ResultCard = ({
   actions,
   ...rest
 }: ResultCardProps) => (
-  <Card className={cn('animate-fade-in-up border-0 py-5', className)} {...rest}>
-    <CardContent className="flex flex-col gap-5">
+  <Card className={cn('tw:animate-fade-in-up tw:border-0 tw:py-5', className)} {...rest}>
+    <CardContent className="tw:flex tw:flex-col tw:gap-5">
       <StatusHeader variant={variant} title={title} />
       {children}
-      <div className="flex flex-wrap gap-3">{actions}</div>
+      <div className="tw:flex tw:flex-wrap tw:gap-3">{actions}</div>
     </CardContent>
   </Card>
 );

@@ -3,19 +3,21 @@ import React, { useState } from 'react';
 import { SECTION_LABEL } from '@ui/styles';
 import type { GraphNode } from '../types/graph';
 import { Input, ButtonPrimary } from '@ui/components';
+import type { GraphExplorer } from '../hooks/use-graph-explorer';
 
 type Props = {
-  adding: boolean;
+  job: GraphExplorer['job'];
   onAdd: (input: string) => Promise<GraphNode | null>;
   onAdded: (node: GraphNode) => void;
 };
 
-const AddToGraphBox = ({ adding, onAdd, onAdded }: Props) => {
+const AddToGraphBox = ({ job, onAdd, onAdded }: Props) => {
   const [value, setValue] = useState('');
+  const adding = job === 'add';
 
   const add = async (raw: string) => {
     const input = raw.trim();
-    if (!input || adding) return;
+    if (!input || job) return;
     const node = await onAdd(input);
     if (node) {
       setValue('');
@@ -24,9 +26,9 @@ const AddToGraphBox = ({ adding, onAdd, onAdded }: Props) => {
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="tw:flex tw:flex-col tw:gap-1.5">
       <label className={SECTION_LABEL}>{t('add.label')}</label>
-      <div className="flex gap-1.5">
+      <div className="tw:flex tw:gap-1.5">
         <Input
           type="text"
           value={value}
@@ -39,7 +41,7 @@ const AddToGraphBox = ({ adding, onAdd, onAdded }: Props) => {
         <ButtonPrimary
           buttonSize="sm"
           onClick={() => void add(value)}
-          disabled={adding || !value.trim()}
+          disabled={job !== null || !value.trim()}
         >
           {adding ? t('add.adding') : t('add.button')}
         </ButtonPrimary>

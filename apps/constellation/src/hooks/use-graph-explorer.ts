@@ -1,116 +1,133 @@
 import { t } from '../i18n';
 import { notifyError } from '@shared/lib';
-import { useExpandAll } from './use-expand-all';
+import { carryOver } from '../services/carry-over';
+import { useLibrarySweep } from './use-library-sweep';
 import { firstLevelOfTypes } from '../graph/node-query';
+import { cachedLibrary } from '../services/graph-cache';
+import type { LibraryGraph } from '../services/library';
+import { useJobSlot, type RunJob } from './use-job-slot';
+import { expandAllFull } from '../services/expand-sweep';
 import type { NodeType, GraphNode } from '../types/graph';
 import { addExternalEntity } from '../services/add-entity';
 import { useExplorerSession } from './use-explorer-session';
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { useAbortController, useLatestRef } from '@shared/hooks';
-import { expandNode, canExpand, reexpand } from '../services/expand-node';
-import { loadCachedLibrary, saveCachedLibrary, flushCachedLibrary } from '../services/graph-cache';
-import { buildLibraryGraph, type CrawlPhase, type LibraryGraph } from '../services/library-crawler';
+import { useRef, useState, useEffect, useCallback } from 'react';
+import { useLatestRef, useAbortController } from '@shared/hooks';
+import { MusicGraph, type GraphView } from '../graph/music-graph';
+import { expandNode, isExpandable } from '../services/expand-node';
+import { type CrawlPhase, buildLibraryGraph } from '../services/library-crawler';
 
-/**
- * Expansion mutates the graph in place, so `revision` bumps to re-project. Removal only hides:
- * nodes stay in the graph and the lens derives what is visible by reachability. Fresh cache
- * restores as-is; only stale cache or an explicit reload re-crawls, and only the stale re-crawl
- * replays earlier expansions.
- */
+type Shown = { library: LibraryGraph | null; view: GraphView };
+const NOTHING: Shown = { library: null, view: { graph: new MusicGraph() } };
+
+// For the life of the page: a job can still save after the app closes.
+window.addEventListener('beforeunload', () => void cachedLibrary.flush(true));
+
 export const useGraphExplorer = () => {
-  const [library, setLibrary] = useState<LibraryGraph | null>(null);
+  const [{ library, view }, setShown] = useState(NOTHING);
   const [failed, setFailed] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
-  const [revision, setRevision] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [expandingUri, setExpandingUri] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
   const [crawlPhase, setCrawlPhase] = useState<CrawlPhase | null>(null);
   const aborter = useAbortController();
+  const { job, claim, run, idle } = useJobSlot();
 
   // Written with the state, not after commit: work aimed at a swapped-out library must see it at once.
   const libraryRef = useRef(library);
   const show = useCallback((lib: LibraryGraph | null) => {
     libraryRef.current = lib;
-    setLibrary(lib);
+    setShown(lib ? { library: lib, view: { graph: lib.graph } } : NOTHING);
   }, []);
-  const expanding = useRef<Promise<void> | null>(null);
-  const addingRef = useRef(false);
+  // Expansion mutates the graph in place, so each commit shows it again; removal only hides nodes.
+  const commit = useCallback(
+    (lib: LibraryGraph) => {
+      show(lib);
+      cachedLibrary.save(lib);
+    },
+    [show],
+  );
+
+  const runJob = useCallback<RunJob>(
+    async (kind, work) => {
+      const lib = libraryRef.current;
+      if (!lib || (kind === 'sweep' && refreshing)) return undefined;
+      return run(kind, () => work(lib));
+    },
+    [run, refreshing],
+  );
 
   const session = useExplorerSession();
-  const { readSession, addSeed, hide, unhide } = session;
+  const { readSession, addSeed, hide } = session;
   const hiddenRef = useLatestRef(session.hidden);
 
-  const commit = useCallback((lib: LibraryGraph) => {
-    setRevision((r) => r + 1);
-    saveCachedLibrary(lib);
-  }, []);
+  const sweep = useLibrarySweep({ libraryRef, hiddenRef, runJob, commit });
 
-  const { expandAll, cancelExpandAll, expandProgress } = useExpandAll(libraryRef, commit);
+  const saveImages = useCallback(() => {
+    if (libraryRef.current) cachedLibrary.save(libraryRef.current, false);
+  }, []);
 
   useEffect(() => {
     const { signal } = aborter.start();
+    let end = claim('crawl');
+
+    const onPhase = (phase: CrawlPhase) => {
+      if (!signal.aborted) setCrawlPhase(phase);
+    };
 
     const load = async () => {
-      let stale: LibraryGraph | null = null;
       if (reloadToken === 0) {
-        const cached = await loadCachedLibrary();
+        const [cached, me] = await Promise.all([
+          cachedLibrary.load(),
+          Spicetify.Platform.UserAPI.getUser().catch(() => null),
+        ]);
         signal.throwIfAborted();
-        if (cached) {
-          const me = await Spicetify.Platform.UserAPI.getUser().catch(() => null);
-          signal.throwIfAborted();
-          if (!me?.uri || me.uri === cached.library.rootUri) {
-            show(cached.library);
-            if (cached.fresh) return;
-            stale = cached.library;
-          }
+        if (cached && (!me?.uri || me.uri === cached.library.rootUri)) {
+          show(cached.library);
+          if (cached.fresh) return;
         }
       }
 
-      const lib = await buildLibraryGraph(signal, (phase) => {
-        if (!signal.aborted) setCrawlPhase(phase);
-      });
-      const addSeeds = async () => {
-        const { seeds } = await readSession();
+      // The shown library stays in use meanwhile, and fills any read that fails below.
+      const previous = libraryRef.current;
+      if (previous) {
+        setRefreshing(true);
+        end();
+      }
+      const { library: lib, reads } = await buildLibraryGraph({ signal, onProgress: onPhase });
+      if (previous) {
+        // Jobs on the shown library finish first, so the replay below carries their work over.
+        await idle();
         signal.throwIfAborted();
-        await Promise.all(
-          seeds
-            .filter((uri) => !lib.graph.node(uri))
-            .map((uri) =>
-              addExternalEntity(lib.graph, lib.images, uri, signal).catch(() => undefined),
-            ),
-        );
-      };
-      await addSeeds();
-      // the stale graph stays expandable while this runs, so its expansions are read live
-      if (stale)
-        await reexpand(lib.graph, stale.expanded, lib.expanded, signal, () => expanding.current);
-      // entities added to the stale graph meanwhile
-      await addSeeds();
+        end = claim('crawl');
+      }
+      const { seeds } = await readSession();
       signal.throwIfAborted();
-      show(lib);
+      await carryOver(lib, { previous, reads, seeds, signal, onPhase });
+      signal.throwIfAborted();
+      commit(lib);
       setCrawlPhase(null);
-      saveCachedLibrary(lib);
     };
 
-    load().catch((e: unknown) => {
-      if (signal.aborted) return;
-      setCrawlPhase(null);
-      setFailed(true);
-      notifyError(e, t('app.error'));
-    });
-  }, [aborter, readSession, show, reloadToken]);
+    load()
+      .catch((e: unknown) => {
+        if (signal.aborted) return;
+        setCrawlPhase(null);
+        setFailed(true);
+        notifyError(e, t('app.error'));
+      })
+      .finally(() => {
+        if (!signal.aborted) setRefreshing(false);
+        end();
+      });
+  }, [aborter, readSession, show, commit, claim, idle, reloadToken]);
 
-  useEffect(() => {
-    window.addEventListener('beforeunload', flushCachedLibrary);
-    return () => {
-      window.removeEventListener('beforeunload', flushCachedLibrary);
-      flushCachedLibrary();
-    };
-  }, []);
+  // Urgent, because a reload right after the app closes cuts off a slow write.
+  useEffect(() => () => void cachedLibrary.flush(true), []);
 
   const reload = useCallback(() => {
     setFailed(false);
     setCrawlPhase(null);
+    setRefreshing(false);
     setReloadToken((n) => n + 1);
   }, []);
   // The library crashed the render, so it must not be re-shown while the crawl runs.
@@ -120,47 +137,38 @@ export const useGraphExplorer = () => {
   }, [show, reload]);
 
   const expand = useCallback(
-    async (node: GraphNode) => {
-      const lib = libraryRef.current;
-      if (!lib || expanding.current || lib.expanded.has(node.uri) || !canExpand(node)) return;
-      setExpandingUri(node.uri);
-      expanding.current = (async () => {
+    (node: GraphNode) =>
+      runJob('expand', async (lib) => {
+        if (!isExpandable(node, lib.expanded)) return;
+        setExpandingUri(node.uri);
         try {
-          await expandNode(lib.graph, node);
+          await expandNode(lib, node);
           if (!lib.graph.node(node.uri)) return;
           lib.expanded.add(node.uri);
           if (libraryRef.current === lib) commit(lib);
         } catch (e) {
           notifyError(e, t('expand.failed'));
+        } finally {
+          setExpandingUri(null);
         }
-      })();
-      await expanding.current;
-      expanding.current = null;
-      setExpandingUri(null);
-    },
-    [commit],
+      }),
+    [runJob, commit],
   );
 
   const addEntity = useCallback(
-    async (input: string): Promise<GraphNode | null> => {
-      const lib = libraryRef.current;
-      if (!lib || addingRef.current) return null;
-      addingRef.current = true;
-      setAdding(true);
-      try {
-        const node = await addExternalEntity(lib.graph, lib.images, input);
-        addSeed(node.uri);
-        if (libraryRef.current === lib) commit(lib);
-        return node;
-      } catch (e) {
-        notifyError(e, t('add.failed'));
-        return null;
-      } finally {
-        addingRef.current = false;
-        setAdding(false);
-      }
-    },
-    [addSeed, commit],
+    async (input: string): Promise<GraphNode | null> =>
+      (await runJob('add', async (lib) => {
+        try {
+          const node = await addExternalEntity(lib, input);
+          addSeed(node.uri);
+          if (libraryRef.current === lib) commit(lib);
+          return node;
+        } catch (e) {
+          notifyError(e, t('add.failed'));
+          return null;
+        }
+      })) ?? null,
+    [runJob, addSeed, commit],
   );
 
   const removeEntities = useCallback(
@@ -180,36 +188,26 @@ export const useGraphExplorer = () => {
     [hide, hiddenRef],
   );
 
-  const restoreEntities = useCallback(
-    (uris: string[]) => {
-      if (libraryRef.current && uris.length) unhide(uris);
-    },
-    [unhide],
-  );
+  // A refresh also holds sweeps back: its swap would replay every request they made.
+  const busy = refreshing ? 'crawl' : job;
 
   return {
     library,
+    view,
     failed,
     crawlPhase,
-    revision,
+    busy,
+    job,
     reload,
     recover,
     expand,
     expandingUri,
-    expandAll,
-    cancelExpandAll,
-    expandProgress,
+    ...sweep,
+    ...session,
+    expandFull: !!library && expandAllFull(library.graph),
     addEntity,
-    adding,
     removeEntities,
-    restoreEntities,
-    hidden: session.hidden,
-    seeds: session.seeds,
-    anchors: session.anchors,
-    pins: session.pins,
-    pinNode: session.pinNode,
-    unpinNode: session.unpinNode,
-    releaseAllPins: session.releaseAllPins,
+    saveImages,
   };
 };
 

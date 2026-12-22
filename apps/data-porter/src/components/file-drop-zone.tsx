@@ -56,7 +56,7 @@ const FileDropZone = ({ onFileSelected, onProfileImport }: FileDropZoneProps) =>
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="tw:flex tw:flex-col tw:gap-3">
       <div
         role="button"
         tabIndex={0}
@@ -77,24 +77,24 @@ const FileDropZone = ({ onFileSelected, onProfileImport }: FileDropZoneProps) =>
           (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), inputRef.current?.click())
         }
         className={cn(
-          'flex min-h-[40vh] cursor-pointer flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed px-12 transition-colors',
+          'tw:flex tw:min-h-[40vh] tw:cursor-pointer tw:flex-col tw:items-center tw:justify-center tw:gap-4 tw:rounded-xl tw:border-2 tw:border-dashed tw:px-12 tw:transition-colors',
           FOCUS_RING,
           dragOver
-            ? 'border-spice-button bg-spice-button/10'
-            : 'border-spice-subtext/30 bg-spice-card hover:border-spice-subtext/60 hover:bg-spice-highlight',
+            ? 'tw:border-spice-button tw:bg-spice-button/10'
+            : 'tw:border-spice-subtext/30 tw:bg-spice-card tw:hover:border-spice-subtext/60 tw:hover:bg-spice-highlight',
         )}
       >
         <div
           className={cn(
-            'flex size-14 items-center justify-center rounded-full transition-colors',
+            'tw:flex tw:size-14 tw:items-center tw:justify-center tw:rounded-full tw:transition-colors',
             dragOver
-              ? 'bg-spice-button/20 text-spice-button'
-              : 'bg-spice-sidebar text-spice-subtext',
+              ? 'tw:bg-spice-button/20 tw:text-spice-button'
+              : 'tw:bg-spice-sidebar tw:text-spice-subtext',
           )}
         >
           <SpicetifyIcon icon="download" size={28} />
         </div>
-        <div className="flex flex-col items-center gap-1">
+        <div className="tw:flex tw:flex-col tw:items-center tw:gap-1">
           <TextComponent variant="mesto" weight="bold">
             {t('dropZone.dropHere')}
           </TextComponent>
@@ -112,19 +112,19 @@ const FileDropZone = ({ onFileSelected, onProfileImport }: FileDropZoneProps) =>
             if (file) void handleFile(file);
             e.target.value = '';
           }}
-          className="hidden"
+          className="tw:hidden"
         />
       </div>
 
-      <div className="flex items-center gap-3 text-spice-subtext/50">
-        <div className="h-px flex-1 bg-current" />
+      <div className="tw:flex tw:items-center tw:gap-3 tw:text-spice-subtext/50">
+        <div className="tw:h-px tw:flex-1 tw:bg-current" />
         <TextComponent variant="minuet" semanticColor="textSubdued">
           {t('dropZone.orUrl')}
         </TextComponent>
-        <div className="h-px flex-1 bg-current" />
+        <div className="tw:h-px tw:flex-1 tw:bg-current" />
       </div>
 
-      <div className="flex gap-2">
+      <div className="tw:flex tw:gap-2">
         <Input
           type="text"
           value={url}
@@ -140,14 +140,14 @@ const FileDropZone = ({ onFileSelected, onProfileImport }: FileDropZoneProps) =>
           disabled={!url.trim() || fetching}
           aria-busy={fetching}
           className={cn(
-            'flex items-center gap-1.5 rounded-md border-0 bg-transparent text-sm font-bold text-spice-subtext transition-colors hover:text-spice-text disabled:opacity-50',
+            'tw:flex tw:items-center tw:gap-1.5 tw:rounded-md tw:border-0 tw:bg-transparent tw:text-sm tw:font-bold tw:text-spice-subtext tw:transition-colors tw:hover:text-spice-text tw:disabled:opacity-50',
             FOCUS_RING,
           )}
         >
           <SpicetifyIcon
             icon={fetching ? 'repeat' : 'download'}
             size={14}
-            className={cn(fetching && 'motion-safe:animate-spin')}
+            className={cn(fetching && 'tw:motion-safe:animate-spin')}
           />
           {fetching ? t('dropZone.fetching') : t('dropZone.fetch')}
         </button>

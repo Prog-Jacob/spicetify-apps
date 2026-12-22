@@ -9,16 +9,16 @@ const DAY_MS = 86_400_000;
 const AddedSinceFilter = ({ min, max, since, onChange }: Props) => {
   const summary = since <= min ? t('time.all') : t('time.since', { date: t.date(since) });
   return (
-    <div className="flex flex-col gap-1.5 text-xs text-spice-subtext">
-      <span className="flex items-center justify-between gap-2">
-        <span className="font-medium text-spice-text">{summary}</span>
+    <div className="tw:flex tw:flex-col tw:gap-1.5 tw:text-xs tw:text-spice-subtext">
+      <span className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+        <span className="tw:font-medium tw:text-spice-text">{summary}</span>
         {since > min && (
           <IconButton
             icon="x"
             label={t('time.reset')}
             onClick={() => onChange(min)}
             size={11}
-            className="size-6"
+            className="tw:size-6"
           />
         )}
       </span>
@@ -31,7 +31,7 @@ const AddedSinceFilter = ({ min, max, since, onChange }: Props) => {
         aria-label={t('time.label')}
         aria-valuetext={summary}
       />
-      <div className="flex justify-between text-[11px] tabular-nums text-spice-subtext/70">
+      <div className="tw:flex tw:justify-between tw:text-[11px] tw:tabular-nums tw:text-spice-subtext/70">
         <span>{t.date(min)}</span>
         <span>{t.date(max)}</span>
       </div>

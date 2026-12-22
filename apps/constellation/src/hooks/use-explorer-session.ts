@@ -1,3 +1,4 @@
+import type { PinnedPositions } from '../types/graph';
 import { useState, useCallback, useRef, useMemo } from 'react';
 import {
   union,
@@ -67,9 +68,8 @@ export const useExplorerSession = () => {
     [mutate],
   );
 
-  const pinNode = useCallback(
-    (uri: string, x: number, y: number) =>
-      mutate((s) => ({ ...s, pins: { ...s.pins, [uri]: { x, y } } })),
+  const pinNodes = useCallback(
+    (moved: PinnedPositions) => mutate((s) => ({ ...s, pins: { ...s.pins, ...moved } })),
     [mutate],
   );
 
@@ -103,7 +103,7 @@ export const useExplorerSession = () => {
     addSeed,
     hide,
     unhide,
-    pinNode,
+    pinNodes,
     unpinNode,
     releaseAllPins,
   };

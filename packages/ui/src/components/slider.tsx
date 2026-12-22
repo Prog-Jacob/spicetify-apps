@@ -4,24 +4,22 @@ import { FOCUS_RING } from '../styles/surfaces';
 
 const THUMB_PX = 14;
 
-/**
- * Spotify styles `input[type=range]` globally with a 48px left pad for its own layout resizer,
- * and that selector outranks a utility class: hence `p-0!`, and a fill painted here rather than
- * left to `accent-color`.
- */
+// Spotify pads every range input 48px and outranks utilities: hence `p-0!` and an inline track.
 const TRACK = cn(
-  'w-full cursor-pointer appearance-none rounded-full bg-spice-subtext/25 p-0!',
-  '[&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full',
-  '[&::-webkit-slider-thumb]:border-0 [&::-webkit-slider-thumb]:bg-spice-button [&::-webkit-slider-thumb]:shadow-md',
+  'tw:m-0 tw:w-full tw:cursor-pointer tw:appearance-none tw:rounded-full tw:p-0!',
+  'tw:[&::-webkit-slider-thumb]:size-3.5 tw:[&::-webkit-slider-thumb]:appearance-none tw:[&::-webkit-slider-thumb]:rounded-full',
+  'tw:[&::-webkit-slider-thumb]:border-0 tw:[&::-webkit-slider-thumb]:bg-spice-button tw:[&::-webkit-slider-thumb]:shadow-md',
   FOCUS_RING,
-  'focus-visible:ring-offset-2 focus-visible:ring-offset-spice-card',
+  'tw:focus-visible:ring-offset-2 tw:focus-visible:ring-offset-spice-card',
+  // Chromium mirrors a range input under rtl, so the physical fill gradient follows the text flow.
+  'tw:rtl:[--flow-end:left]',
 );
 
 const fillTo = (ratio: number): string =>
   `linear-gradient(to var(--flow-end, right), var(--spice-button) calc(${ratio * 100}% + ${(
     (0.5 - ratio) *
     THUMB_PX
-  ).toFixed(2)}px), transparent 0)`;
+  ).toFixed(2)}px), color-mix(in srgb, var(--spice-text) 40%, transparent) 0)`;
 
 type TrackProps = Omit<React.ComponentProps<'input'>, 'type' | 'value' | 'onChange'> & {
   value: number;
@@ -46,7 +44,7 @@ export const SliderTrack = React.forwardRef<HTMLInputElement, TrackProps>(
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         style={{ backgroundImage: fillTo(ratio), ...style }}
-        className={cn(TRACK, thin ? 'h-1' : 'h-1.5', className)}
+        className={cn(TRACK, thin ? 'tw:h-1' : 'tw:h-1.5', className)}
         {...rest}
       />
     );
@@ -61,11 +59,11 @@ type LabeledProps = Omit<TrackProps, 'thin' | 'aria-valuetext'> & {
 };
 
 export const Slider = ({ label, valueLabel, className, ...track }: LabeledProps) => (
-  <label className={cn('flex flex-col gap-1.5', className)}>
-    <span className="flex items-center justify-between gap-2 text-xs">
-      <span className="font-medium text-spice-text">{label}</span>
+  <label className={cn('tw:flex tw:flex-col tw:gap-1.5', className)}>
+    <span className="tw:flex tw:items-center tw:justify-between tw:gap-2 tw:text-xs">
+      <span className="tw:font-medium tw:text-spice-text">{label}</span>
       {valueLabel !== undefined && (
-        <span aria-hidden className="tabular-nums text-spice-subtext">
+        <span aria-hidden className="tw:tabular-nums tw:text-spice-subtext">
           {valueLabel}
         </span>
       )}
@@ -75,13 +73,18 @@ export const Slider = ({ label, valueLabel, className, ...track }: LabeledProps)
 );
 
 export const InlineSlider = ({ label, valueLabel, className, ...track }: LabeledProps) => (
-  <label className={cn('flex items-center gap-2', className)}>
-    <span className="whitespace-nowrap text-[11px] font-medium text-spice-subtext">{label}</span>
-    <span className="min-w-0 flex-1">
+  <label className={cn('tw:flex tw:items-center tw:gap-2', className)}>
+    <span className="tw:whitespace-nowrap tw:text-[11px] tw:font-medium tw:text-spice-subtext">
+      {label}
+    </span>
+    <span className="tw:flex tw:min-w-0 tw:flex-1">
       <SliderTrack thin {...track} aria-valuetext={valueLabel} />
     </span>
     {valueLabel !== undefined && (
-      <span aria-hidden className="tabular-nums text-[11px] font-semibold text-spice-text">
+      <span
+        aria-hidden
+        className="tw:tabular-nums tw:text-[11px] tw:font-semibold tw:text-spice-text"
+      >
         {valueLabel}
       </span>
     )}

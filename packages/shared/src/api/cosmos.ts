@@ -1,5 +1,13 @@
 type Body = Spicetify.CosmosAsync.Body;
 
+/** Spotify answered 429. Callers stop sending, since the limit is shared with the client. */
+export class RateLimitError extends Error {
+  constructor(context: string) {
+    super(`${context}: 429 rate limited`);
+    this.name = 'RateLimitError';
+  }
+}
+
 // CosmosAsync may resolve with error bodies instead of throwing.
 export const validateResponse = <T>(response: unknown, context: string, rejectNull = false): T => {
   if (response == null) {
@@ -9,10 +17,12 @@ export const validateResponse = <T>(response: unknown, context: string, rejectNu
   if (typeof response !== 'object') throw new Error(`${context}: empty response`);
 
   const res = response as Record<string, unknown>;
+  const err = res.error as { status?: number; message?: string } | string | undefined;
+  if (res.code === 429 || (typeof err === 'object' && err?.status === 429))
+    throw new RateLimitError(context);
   if ('error' in res) {
-    if (typeof res.error === 'string') throw new Error(`${context}: ${res.error}`);
-    const err = res.error as { status?: number; message?: string };
-    throw new Error(`${context}: ${err.status ?? 'unknown'} — ${err.message ?? 'no details'}`);
+    if (typeof err === 'string') throw new Error(`${context}: ${err}`);
+    throw new Error(`${context}: ${err?.status ?? 'unknown'}: ${err?.message ?? 'no details'}`);
   }
 
   return response as T;
@@ -32,6 +42,7 @@ const request = async (url: string): Promise<unknown> => {
       responseType: 'json',
       authorize: true,
     });
+    if (res.status === 429) throw new RateLimitError(url);
     if (!res.ok) throw new Error(`${url}: ${res.status || 'network error'}`);
     return res.body;
   }

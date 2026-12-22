@@ -10,8 +10,8 @@ export const Divider = ({ orientation = 'vertical', className }: DividerProps) =
   <span
     aria-hidden
     className={cn(
-      'shrink-0 bg-spice-subtext/20',
-      orientation === 'vertical' ? 'h-4 w-px' : 'h-px w-full',
+      'tw:shrink-0 tw:bg-spice-subtext/20',
+      orientation === 'vertical' ? 'tw:h-4 tw:w-px' : 'tw:h-px tw:w-full',
       className,
     )}
   />

@@ -1,32 +1,26 @@
+import React from 'react';
 import { t } from '../i18n';
 import TypeFilter from './type-filter';
+import NodeTypeDot from './node-type-dot';
 import { SECTION_LABEL } from '@ui/styles';
-import { PanelVisible } from './control-dock';
+import type { GraphNode } from '../types/graph';
+import { EXPAND_ALL_LIMIT } from '../constants';
+import { FOLLOW_GROUPS } from '../graph/follows';
 import AddedSinceFilter from './added-since-filter';
 import type { TimeBounds } from '../graph/node-query';
-import React, { memo, useMemo, useContext } from 'react';
-import { expandableNodes } from '../hooks/use-expand-all';
 import { ToggleChip, ActionButton } from '@ui/components';
-import type { NodeType, GraphNode } from '../types/graph';
-import type { Lenses, LensKey } from '../hooks/use-graph-controls';
+import { useGraphPalette } from '../hooks/use-graph-palette';
+import type { GraphExplorer } from '../hooks/use-graph-explorer';
+import type { LensKey, GraphControls } from '../hooks/use-graph-controls';
 
 type Props = {
-  visibleTypes: Set<NodeType>;
-  onToggleType: (type: NodeType) => void;
-  lenses: Lenses;
-  onToggleLens: (key: LensKey) => void;
+  controls: GraphControls;
+  explorer: GraphExplorer;
   timeBounds: TimeBounds | null;
   since: number;
-  onSinceChange: (value: number) => void;
-  visibleNodes: GraphNode[];
-  expanded: ReadonlySet<string>;
-  pinnedCount: number;
+  expandable: GraphNode[];
   filtersActive: boolean;
-  refreshing: boolean;
   onResetFilters: () => void;
-  onExpandAll: (nodes: GraphNode[]) => void;
-  onReleasePins: () => void;
-  onReload: () => void;
 };
 
 const LENS_LABELS = {
@@ -39,52 +33,54 @@ const LENS_LABELS = {
 const LENS_KEYS = Object.keys(LENS_LABELS) as LensKey[];
 
 const Section = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="flex flex-col gap-2">
+  <div className="tw:flex tw:flex-col tw:gap-2">
     <span className={SECTION_LABEL}>{label}</span>
     {children}
   </div>
 );
 
 const ViewTab = ({
-  visibleTypes,
-  onToggleType,
-  lenses,
-  onToggleLens,
+  controls,
+  explorer,
   timeBounds,
   since,
-  onSinceChange,
-  visibleNodes,
-  expanded,
-  pinnedCount,
+  expandable,
   filtersActive,
-  refreshing,
   onResetFilters,
-  onExpandAll,
-  onReleasePins,
-  onReload,
 }: Props) => {
-  const visible = useContext(PanelVisible);
-  const expandable = useMemo(
-    () => (visible ? expandableNodes(expanded, visibleNodes).length : 0),
-    [expanded, visibleNodes, visible],
-  );
+  const palette = useGraphPalette();
+  const { busy, expandFull } = explorer;
+  const sweeping = explorer.sweepProgress?.stage;
+  const pinnedCount = Object.keys(explorer.pins).length;
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="tw:flex tw:flex-col tw:gap-3.5">
+      {/* Full rows, so a label that changes while a job runs never reflows the buttons. */}
+      <div className="tw:flex tw:flex-col tw:gap-1.5 tw:[&>button]:w-full">
         <ActionButton
           icon="plus-alt"
-          onClick={() => onExpandAll(visibleNodes)}
-          disabled={expandable === 0}
-          title={expandable === 0 ? t('actions.nothingToExpand') : undefined}
+          onClick={() => explorer.expandAll(expandable)}
+          disabled={busy !== null || expandFull || expandable.length === 0}
         >
-          {t('actions.expandVisible', { count: expandable })}
+          {sweeping === 'expand'
+            ? t('inspector.expanding')
+            : expandable.length
+              ? t('actions.expandVisible', { count: expandable.length })
+              : t('actions.nothingToExpand')}
         </ActionButton>
-        <ActionButton icon="repeat" onClick={onReload} disabled={refreshing}>
-          {refreshing ? t('actions.refreshing') : t('actions.refresh')}
+        <ActionButton
+          icon="follow"
+          onClick={explorer.loadFollowConnections}
+          disabled={busy !== null}
+          title={t('following.hint')}
+        >
+          {sweeping === 'following' ? t('following.running') : t('following.action')}
+        </ActionButton>
+        <ActionButton icon="repeat" onClick={explorer.reload} disabled={busy !== null}>
+          {busy === 'crawl' ? t('actions.refreshing') : t('actions.refresh')}
         </ActionButton>
         {pinnedCount > 0 && (
-          <ActionButton icon="locked" onClick={onReleasePins}>
+          <ActionButton icon="locked" onClick={explorer.releaseAllPins}>
             {t('controls.releasePins', { count: pinnedCount })}
           </ActionButton>
         )}
@@ -93,16 +89,48 @@ const ViewTab = ({
             {t('filters.reset')}
           </ActionButton>
         )}
+        {expandFull && (
+          <p className="tw:text-xs tw:text-spice-subtext">
+            {t('actions.expandFull', { limit: EXPAND_ALL_LIMIT })}
+          </p>
+        )}
+        {busy !== null && <p className="tw:text-xs tw:text-spice-subtext">{t('actions.busy')}</p>}
       </div>
 
       <Section label={t('filters.show')}>
-        <TypeFilter visibleTypes={visibleTypes} onToggle={onToggleType} />
+        <div className="tw:flex tw:flex-wrap tw:gap-1.5">
+          <TypeFilter
+            isActive={(type) => controls.visibleTypes.has(type)}
+            onToggle={controls.toggleType}
+          />
+        </div>
+      </Section>
+
+      <Section label={t('groups.title')}>
+        <div className="tw:flex tw:flex-wrap tw:gap-1.5">
+          {FOLLOW_GROUPS.map((group) => (
+            <ToggleChip
+              key={group}
+              variant="outline"
+              active={!controls.hiddenGroups.has(group)}
+              onToggle={() => controls.toggleGroup(group)}
+              title={t(`groups.${group}Hint`)}
+            >
+              <NodeTypeDot color={palette.group[group]} dim={controls.hiddenGroups.has(group)} />
+              {t(`groups.${group}`)}
+            </ToggleChip>
+          ))}
+        </div>
       </Section>
 
       <Section label={t('lens.label')}>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="tw:flex tw:flex-wrap tw:gap-1.5">
           {LENS_KEYS.map((key) => (
-            <ToggleChip key={key} active={lenses[key]} onToggle={() => onToggleLens(key)}>
+            <ToggleChip
+              key={key}
+              active={controls.lenses[key]}
+              onToggle={() => controls.toggleLens(key)}
+            >
               {t(LENS_LABELS[key])}
             </ToggleChip>
           ))}
@@ -115,7 +143,7 @@ const ViewTab = ({
             min={timeBounds.min}
             max={timeBounds.max}
             since={since}
-            onChange={onSinceChange}
+            onChange={controls.setSince}
           />
         </Section>
       )}
@@ -123,4 +151,4 @@ const ViewTab = ({
   );
 };
 
-export default memo(ViewTab);
+export default ViewTab;
