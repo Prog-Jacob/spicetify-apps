@@ -1,5 +1,15 @@
 # @spicetify-apps/data-porter
 
+## 3.4.0
+
+### Minor Changes
+
+- Pick a friend from a list to import their public playlists
+- The import now reports playlists that failed
+- Merging into a playlist keeps its description
+- More consistent and accessible buttons, inputs and dialogs
+- Data Porter and Constellation no longer change each other's styles
+
 ## 3.3.0
 
 ### Minor Changes
