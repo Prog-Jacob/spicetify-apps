@@ -63,28 +63,28 @@ Give Data Porter one of these:
 
 Nothing changes until you confirm. First you see what the file holds, and you can open each type to check it.
 
-<img src="preview/import.webp" width="100%" alt="Import preview" />
+<img src="preview/import.webp" width="100%" alt="The contents of an export file, by type, before the import" />
 
 ### Review each playlist
 
 Before Data Porter creates a playlist, you decide what happens to it.
 
-| Playlist               | Your choices                                      |
-| ---------------------- | ------------------------------------------------- |
-| New to this account    | Create, or Skip                                   |
-| Already in the library | Skip, Merge (add only missing tracks), Create New |
+| Playlist                 | Your choices                                      |
+| ------------------------ | ------------------------------------------------- |
+| New to this account      | Create, or Skip                                   |
+| Same name in the library | Skip, Merge (add only missing tracks), Create New |
 
-Apply one choice to all playlists, or choose one by one. Filter by name to find a playlist.
+Apply one choice to all playlists, or choose one by one. Merge for all shows only when every listed playlist already exists. Filter by name to find a playlist.
 
-<img src="preview/import-conflict.webp" width="100%" alt="Playlist review step" />
+<img src="preview/import-conflict.webp" width="100%" alt="Playlists with a choice to skip, merge or create each one" />
 
-- **Private by default.** Every imported playlist is private.
+- **Private by default.** Every playlist that the import creates is private.
 - **Safe to cancel.** The summary lists what was added before you stopped. Those items stay.
 
 ## Limits
 
 - **Local files are skipped.** Spotify has no API to add local files.
-- **Some episodes from Spotify's official export are skipped.** That export leaves out the URI for some episodes. The log names each one.
+- **Some episodes from Spotify's official export are skipped.** That export leaves out the URI for some episodes. The log counts them for each playlist.
 - **Files over 20 MB are refused.**
 
 ## More
