@@ -5,10 +5,6 @@
   "type": "module",
   "packageManager": "pnpm@11.10.0",
   "repository": "Prog-Jacob/spicetify-apps",
-  "author": {
-    "name": "Ahmed Abdelaziz",
-    "url": "https://github.com/Prog-Jacob"
-  },
   "scripts": {
     "build": "tsx scripts/build.mts --bundle-locales && pnpm symlink",
     "dev": "tsx scripts/dev.mts",

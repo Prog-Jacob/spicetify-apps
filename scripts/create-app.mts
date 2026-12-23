@@ -43,13 +43,12 @@ if (existsSync(join(APPS_DIR, slug))) {
 }
 
 const name = await ask('Display name', titleCase(slug));
-const desc = await ask('One-line description', '');
+const description = await ask('One-line description', 'A Spicetify custom app.');
 const tags = await ask('Tags (comma-separated)', '');
 close();
 
 const appDir = join(APPS_DIR, slug);
 const repo = readPkg().repository;
-const description = desc || 'A Spicetify custom app.';
 
 const replacements: Record<string, string> = {
   '{{NAME}}': name,
@@ -63,7 +62,7 @@ const needsEscape = (file: string) => /\.[mt]?[jt]sx?$/.test(file);
 
 function applyReplacements(content: string, escape: boolean): string {
   for (const [key, value] of Object.entries(replacements)) {
-    content = content.replaceAll(key, escape ? esc(value) : value);
+    content = content.replaceAll(key, () => (escape ? esc(value) : value));
   }
   return content;
 }
@@ -105,7 +104,7 @@ writeManifest([
   ...readManifest(),
   {
     name,
-    ...(desc && { description: desc }),
+    description,
     preview: `apps/${slug}/preview/thumbnail.webp`,
     readme: `apps/${slug}/README.md`,
     tags: tags
@@ -120,7 +119,7 @@ writeManifest([
 console.log(`\n  Created apps/${slug}/\n`);
 console.log('  Installing dependencies...\n');
 try {
-  execSync('pnpm exec prettier --write manifest.json', { cwd: ROOT, stdio: 'ignore' });
+  execSync(`pnpm exec prettier --write manifest.json apps/${slug}`, { cwd: ROOT, stdio: 'ignore' });
   execSync('pnpm install', { cwd: ROOT, stdio: 'inherit' });
 } catch {
   rmSync(appDir, { recursive: true, force: true });

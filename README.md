@@ -78,21 +78,19 @@ Both apps run inside Spotify, in English and Arabic. They need no extra login or
 
 This repo is also a kit for your own Spicetify apps. It gives you Spotify API wrappers, hooks, translations and themed UI, so a new app works on its first run.
 
+You need Node.js 22+, pnpm 11+ and Spicetify. Click **Use this template** at the top of this page, clone your new repo, then run:
+
 ```sh
-git clone https://github.com/Prog-Jacob/spicetify-apps.git
-cd spicetify-apps
 pnpm install
+pnpm setup-fork     # makes it yours
+pnpm create-app     # makes a new app in apps/
 pnpm dev            # opens Spotify with every app loaded, rebuilds on save
 ```
 
-You need Node.js 22+, pnpm 11+ and Spicetify.
-
-| I want to                   | Run                  |
-| --------------------------- | -------------------- |
-| Start a new app             | `pnpm create-app`    |
-| Make a fork publish as mine | `pnpm setup-fork`    |
-| Check before I commit       | `pnpm precommit`     |
-| Ship a release              | `pnpm release <app>` |
+| I want to             | Run                  |
+| --------------------- | -------------------- |
+| Check before I commit | `pnpm precommit`     |
+| Ship a release        | `pnpm release <app>` |
 
 The [developer guide](CONTRIBUTING.md) explains the layout, the shared building blocks and the release flow. Pull requests are welcome.
 
@@ -104,4 +102,4 @@ Thanks to [digibigbyte](https://github.com/digibigbyte) for the ideas behind Dat
 
 ---
 
-<p align="center"><sub>MIT License &copy; 2026 Ahmed Abdelaziz</sub></p>
+<p align="center"><sub>MIT License &copy; 2026 Ahmed Abdelaziz. Spicetify's <a href="packages/shared/src/types/spicetify">typings</a> are LGPL-2.1.</sub></p>

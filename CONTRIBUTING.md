@@ -6,6 +6,8 @@ Build, test and ship Spicetify apps from this repo. Each app is thin. Reusable c
 
 ## Quick start
 
+To start your own repo, do [Fork](#fork) first. To send a pull request, skip `pnpm setup-fork`.
+
 You need Node.js 22+, pnpm 11+ and [Spicetify](https://spicetify.app/docs/advanced-usage/installation).
 
 ```sh
@@ -52,6 +54,8 @@ flowchart LR
 ```
 apps/<app>/src/        index.tsx (entry), app.tsx, components/, hooks/, services/, i18n/, styles/
 packages/shared/src/   api/, hooks/, lib/, i18n/, types/, styles/     no UI
+  types/               platform-api.ts types `Spicetify.Platform`; add the parts you call
+  types/spicetify/     Spicetify's own typings, under their LGPL-2.1 license
 packages/ui/src/       components/, styles/, lib/, i18n/              shared UI
 scripts/               build, dev, release, create-app, setup-fork
 scripts/app-template/  what create-app copies; app.tsx is the wiring reference
@@ -61,9 +65,9 @@ manifest.json          one entry per app, read by the Spicetify Marketplace
 ## Make an app
 
 1. Run `pnpm create-app`. Give a slug, a name, a description and tags.
-2. Run `pnpm dev`. The app appears in the Spotify sidebar.
+2. Run `pnpm dev`. The app's icon appears in Spotify's top bar.
 3. Replace the demo in `apps/<slug>/src/app.tsx`. The demo counts your Liked Songs with progress and cancel, so it shows the usual patterns.
-4. Add `preview/preview.webp` and `preview/thumbnail.webp`, then fill in the app's `README.md`.
+4. Add `preview/preview.webp` and `preview/thumbnail.webp`, fill in the app's `README.md`, and list the app in the root `README.md`.
 
 `create-app` writes the source, `package.json`, `tsconfig.json`, `README.md` and the `manifest.json` entry. If `pnpm install` fails, it removes all of them.
 
@@ -103,9 +107,11 @@ Look here before you write a helper. If an app needs something generic, add it t
 | Read the current route                      | `useLocationPath()`                                                   |
 | Use theme colors in JS or canvas            | `useThemeValue`, `cssVar`, `withAlpha`                                |
 | Show a toast                                | `notifyError(e, label)`, `notifyWarning(msg)`, `notifyDone(msg)`      |
+| Save a file, or copy the same text          | `downloadJson`, `downloadBlob`, `toJson`, `CopyButton`                |
+| Refuse a list Spotify did not send          | `requireList(list, context)`                                          |
 | Get a message from `unknown`                | `errorMessage(e)`                                                     |
 
-**UI** (`@ui/components`): `PageShell`, `ErrorBoundary`, `UpdateBanner`, `ProgressCard`, `ResultCard`, `ErrorCard`, `WarningBanner`, `EmptyState`, `Dialog`, `Artwork`, `ButtonPrimary`/`Secondary`/`Tertiary`, `ActionButton`, `IconButton`, `ToggleChip`, `Input`, `SearchField`, `FilterBar`, `SegmentedTabs`, `SummaryTile`, `Slider`/`InlineSlider`/`SliderTrack`, `TextComponent`, `SpicetifyIcon`.
+**UI** (`@ui/components`): `PageShell`, `ErrorBoundary`, `UpdateBanner`, `ProgressCard`, `ResultCard`, `ErrorCard`, `WarningBanner`, `EmptyState`, `Dialog`, `Artwork`, `ButtonPrimary`/`Secondary`/`Tertiary`, `CopyButton`, `ActionButton`, `IconButton`, `ToggleChip`, `Input`, `SearchField`, `FilterBar`, `SegmentedTabs`, `SummaryTile`, `Slider`/`InlineSlider`/`SliderTrack`, `TextComponent`, `SpicetifyIcon`.
 
 **Style tokens** (`@ui/styles`): `FOCUS_RING`, `PANEL_SURFACE`, `SECTION_LABEL` and others. **Helpers** (`@ui/lib`): `stagger(index)` for list entry delays, `rovingIndex()` for arrow-key groups.
 
@@ -120,7 +126,7 @@ Each rule prevents a bug that already happened.
 | Put every UI string in `src/i18n/en.ts`                                                                                        | A test fails when a locale misses a key.                                    |
 | Use logical CSS: `start`/`end`, `ps`/`pe`                                                                                      | Arabic is right-to-left.                                                    |
 | Open overlays with `Dialog`                                                                                                    | A `fixed` element in an animated card stays pinned to the card.             |
-| Check the running client before you type a `Spicetify.ReactComponent` prop                                                     | The typings in `packages/shared/src/types/spicetify.d.ts` are hand-written. |
+| Check the running client before you type a `Spicetify.ReactComponent` prop                                                     | Spicetify writes its typings by hand, and Spotify often changes under them. |
 
 **Dependencies:** app-only packages go in the app's `package.json`. Shared-code packages go in `packages/shared/package.json`. Tools go in the root.
 
@@ -193,11 +199,21 @@ sequenceDiagram
 
 ## Fork
 
-Run `pnpm setup-fork` once after you fork.
+1. Click **Use this template** on GitHub, then clone your new repo.
+2. Run `pnpm install`, then `pnpm setup-fork`.
+3. Commit the changes. Then [make an app](#make-an-app) and [release it](#release).
+4. Add the topic `spicetify-apps` to your repo. The Marketplace then lists your apps.
 
-- It reads your repo from `git remote origin` and asks for the author.
-- It rewrites the repo name in `package.json`, the install scripts, the READMEs and `FUNDING.yml`.
-- It can delete the existing apps.
+A GitHub fork works too, but the Marketplace does not list forks. In a fork, turn on Actions and Issues first.
+
+`pnpm setup-fork` reads your repo from `git remote origin`. The first run does this:
+
+- It writes your repo name in `package.json`, the install scripts and the app READMEs.
+- It replaces the root `README.md` with a short one for your repo.
+- It deletes `FUNDING.yml` and the workflow that tests this setup.
+- It asks if you want to delete the existing apps. Answer `y`, unless you want to publish them as yours. If you keep one, release it once before you share its install line.
+
+If you rename your repo later, run it again. It then changes only the name.
 
 `package.json#repository` is the source of truth. The build injects it as `__REPO__`.
 

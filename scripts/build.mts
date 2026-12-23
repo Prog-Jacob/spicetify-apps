@@ -67,7 +67,6 @@ const buildOptions = (appName: string): BuildOptions => {
               join(outDir, 'manifest.json'),
               JSON.stringify({
                 ...manifestEntry,
-                authors: rootPkg.contributors ?? [rootPkg.author].filter(Boolean),
                 icon: readFileSync(iconPath, 'utf-8').trim(),
                 'active-icon': readFileSync(iconFilledPath, 'utf-8').trim(),
               }),
@@ -114,8 +113,8 @@ const compileTailwind = (appName: string): void => {
 const apps = appFilter ? [appFilter] : listApps();
 
 if (apps.length === 0) {
-  console.error('No apps found in apps/.');
-  process.exit(1);
+  console.log('No apps yet. Run `pnpm create-app`.');
+  process.exit(0);
 }
 
 console.log(`${watchMode ? 'Watching' : 'Building'}: ${apps.join(', ')}`);

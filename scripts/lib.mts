@@ -10,17 +10,10 @@ interface ManifestEntry {
   tags: string[];
 }
 
-interface Author {
-  name: string;
-  url?: string;
-}
-
 interface PackageJson {
   name: string;
   version: string;
   repository: string;
-  author?: Author;
-  contributors?: Author[];
   i18n?: { bundleLocales?: string[] };
   scripts?: Record<string, string>;
   bin?: Record<string, string>;
@@ -62,9 +55,16 @@ export const writeManifest = (entries: ManifestEntry[]): void =>
 
 export function prompt() {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const ask = (q: string, fallback = ''): Promise<string> =>
-    new Promise((r) =>
-      rl.question(fallback ? `${q} (${fallback}): ` : `${q}: `, (a) => r(a.trim() || fallback)),
-    );
+  // The iterator keeps lines that arrive before their question, so answers can be piped in.
+  const lines = rl[Symbol.asyncIterator]();
+  let open = true;
+  rl.once('close', () => (open = false));
+  const ask = async (q: string, fallback = ''): Promise<string> => {
+    rl.setPrompt(fallback ? `${q} (${fallback}): ` : `${q}: `);
+    if (open) rl.prompt(); // piped input may end while its last answers still wait
+    const { done, value } = await lines.next();
+    if (done) process.exit(1); // Ctrl+C, or fewer answers than questions
+    return value.trim() || fallback;
+  };
   return { ask, close: () => rl.close() };
 }

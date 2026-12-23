@@ -1,23 +1,16 @@
 #!/usr/bin/env tsx
-/**
- * Configure a fork to point at the new owner's repo.
- *
- * Usage: pnpm setup-fork
- *
- * Detects owner/repo from git remote origin and prompts for it and the author (written into
- * every app's manifest). Replaces the repo across package.json files, install scripts, READMEs
- * and FUNDING.yml, and optionally deletes the existing apps with their dependencies.
- */
+/** Points a fork at its new owner's repo. What it changes is under "Fork" in CONTRIBUTING.md. */
 
 import { join, relative } from 'path';
 import { execSync } from 'child_process';
 import { readFileSync, writeFileSync, rmSync, existsSync } from 'fs';
-import { ROOT, APPS_DIR, readPkg, listApps, prompt, writeManifest } from './lib.mts';
+import { ROOT, prompt, readPkg, listApps, APPS_DIR, readManifest, writeManifest } from './lib.mts';
 
-const pkgPath = join(ROOT, 'package.json');
-const rootPkg = readPkg();
-const currentRepo = rootPkg.repository;
-const [currentOwner] = currentRepo.split('/');
+const currentRepo = readPkg().repository;
+const templatePath = join(import.meta.dirname, 'fork-readme.md');
+// The template names the original repo. Later runs, and forks that merge it in, only rename.
+const firstRun =
+  existsSync(templatePath) && readFileSync(templatePath, 'utf-8').includes(currentRepo);
 
 function repoFromRemote(): string | undefined {
   try {
@@ -34,66 +27,66 @@ const { ask, close } = prompt();
 console.log('\n  Configure this fork\n');
 console.log(`  Current repo: ${currentRepo}\n`);
 
-const newRepo = await ask('Your GitHub repo (owner/name)', repoFromRemote() || '');
+const newRepo = await ask('Your GitHub repo (owner/name)', repoFromRemote());
 if (!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(newRepo)) {
-  close();
   console.error('Invalid format. Use owner/repo-name.');
   process.exit(1);
 }
-const [newOwner] = newRepo.split('/');
-
-const authorName = await ask('Author name', rootPkg.author?.name);
-const authorUrl = await ask(
-  'Author URL',
-  newOwner === currentOwner ? rootPkg.author?.url : `https://github.com/${newOwner}`,
-);
+if (newRepo === currentRepo) {
+  console.log('\n  This repo already has that name. Nothing to do.\n');
+  process.exit(0);
+}
 
 const apps = listApps();
-let deleteApps = false;
-if (apps.length > 0) {
-  const answer = await ask(`Delete existing apps (${apps.join(', ')})? y/N`, 'n');
-  deleteApps = answer.toLowerCase() === 'y';
-}
+const deleteApps =
+  firstRun &&
+  apps.length > 0 &&
+  (await ask(`Delete existing apps (${apps.join(', ')})? y/N`, 'n')).toLowerCase() === 'y';
 close();
 
-const updated = new Set<string>();
+const updated: string[] = [];
 const rewrite = (file: string, edit: (content: string) => string) => {
   if (!existsSync(file)) return;
   const content = readFileSync(file, 'utf-8');
   const next = edit(content);
   if (next === content) return;
   writeFileSync(file, next);
-  updated.add(relative(ROOT, file));
+  updated.push(relative(ROOT, file));
 };
-
-if (newRepo !== currentRepo) {
-  const targets = [
-    pkgPath,
-    join(ROOT, 'install.sh'),
-    join(ROOT, 'install.ps1'),
-    join(ROOT, 'README.md'),
-    ...(deleteApps ? [] : apps.map((app) => join(APPS_DIR, app, 'README.md'))),
-  ];
-  for (const target of targets) rewrite(target, (c) => c.replaceAll(currentRepo, newRepo));
-  // Sponsor handles are the old owner's; point them at the new one and let them prune.
-  rewrite(join(ROOT, '.github', 'FUNDING.yml'), () => `github: ${newOwner}\n`);
-}
-
-// build.mts writes package.json#author (or contributors) into every app's manifest.
-rewrite(pkgPath, (c) => {
-  const pkg = JSON.parse(c);
-  pkg.author = { name: authorName, ...(authorUrl && { url: authorUrl }) };
-  if (newOwner !== currentOwner) delete pkg.contributors;
-  return JSON.stringify(pkg, null, 2) + '\n';
-});
 
 if (deleteApps) {
   for (const app of apps) rmSync(join(APPS_DIR, app), { recursive: true });
   writeManifest([]);
-  console.log(`\n  Deleted ${apps.length} app${apps.length === 1 ? '' : 's'}: ${apps.join(', ')}`);
-  execSync('pnpm install', { cwd: ROOT, stdio: 'inherit' });
 }
 
-console.log(`\n  Updated ${updated.size} file${updated.size === 1 ? '' : 's'}:\n`);
-for (const f of updated) console.log(`    ${f}`);
-console.log();
+if (firstRun) {
+  const list = readManifest().map(
+    ({ name, readme, description }) =>
+      `- [${name}](${readme})${description ? `: ${description}` : ''}`,
+  );
+  const template = readFileSync(templatePath, 'utf-8');
+  rewrite(join(ROOT, 'README.md'), () =>
+    template
+      .replaceAll('{{NAME}}', newRepo.split('/')[1])
+      .replace('{{APPS}}', () => list.join('\n') || '<!-- - [Name](apps/<app>/README.md) -->'),
+  );
+  rmSync(join(ROOT, '.github', 'FUNDING.yml'), { force: true });
+  rmSync(join(ROOT, '.github', 'workflows', 'fork.yml'), { force: true });
+}
+
+const readmes = listApps().map((app) => join('apps', app, 'README.md'));
+const targets = ['install.sh', 'install.ps1', ...readmes, ...(firstRun ? [] : ['README.md'])];
+for (const target of targets)
+  rewrite(join(ROOT, target), (c) => c.replaceAll(currentRepo, newRepo));
+
+// Last, so a run that stops halfway starts over.
+rewrite(join(ROOT, 'package.json'), (c) => c.replaceAll(currentRepo, newRepo));
+rmSync(templatePath, { force: true });
+
+console.log(`\n  Updated ${updated.length} files:\n`);
+for (const file of updated) console.log(`    ${file}`);
+if (deleteApps) {
+  console.log(`\n  Deleted ${apps.join(', ')}\n`);
+  execSync('pnpm install', { cwd: ROOT, stdio: 'inherit' });
+}
+console.log('\n  Next: review and commit these changes.\n');
