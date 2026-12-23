@@ -10,7 +10,8 @@ test('rejects malformed, unrecognized, and invalid shapes', () => {
     ['not json', /not valid JSON/],
     ['[1,2]', /JSON object/],
     ['"str"', /JSON object/],
-    ['{"foo":1}', /not a recognized format/],
+    ['{"foo":1}', /nothing to import/],
+    [JSON.stringify({ playlists: [], profile: {} }), /nothing to import/],
     [JSON.stringify({ playlists: [{ noName: true }] }), /invalid playlists/],
     [JSON.stringify({ tracks: [], albums: [], artists: [] }), /invalid library/], // no `shows`
   ];

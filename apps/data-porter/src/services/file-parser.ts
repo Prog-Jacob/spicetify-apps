@@ -1,9 +1,10 @@
 import { t } from '../i18n';
 import { SOURCE_FORMAT } from '../constants';
+import { getAvailableCounts } from '../data-types';
 import type { ParsedFile } from '../types/import';
 import type { ExportData, ExportedLibrary, ExportedPlaylist } from '../types/export';
 
-const MAX_FILE_SIZE = 20; // in MB
+const MAX_FILE_SIZE = 200; // in MB
 
 export const checkFileSize = (bytes: number, name: string): void => {
   const size = Math.ceil(bytes / 1024 / 1024);
@@ -86,8 +87,6 @@ export function parseImportText(text: string, fileName: string): ParsedFile {
   const hasWrapper = 'playlists' in obj || 'library' in obj;
   const hasTopLevel = 'tracks' in obj || 'albums' in obj || 'artists' in obj || 'shows' in obj;
 
-  if (!hasWrapper && !hasTopLevel) throw new Error(t('error.unrecognizedFormat', { fileName }));
-
   if ('playlists' in obj) {
     if (!isPlaylistArray(obj.playlists)) throw new Error(t('error.invalidPlaylists', { fileName }));
     // hand-edited files can hold null entries inside items
@@ -102,6 +101,8 @@ export function parseImportText(text: string, fileName: string): ParsedFile {
     if (!isLibrary(libSource)) throw new Error(t('error.invalidLibrary', { fileName }));
     data.library = normalizeLibrary(libSource);
   }
+
+  if (!getAvailableCounts(data).size) throw new Error(t('error.nothingToImport', { fileName }));
 
   return {
     data,

@@ -1,6 +1,4 @@
 export const PERMISSION_SETTLE_MS = 1000;
-export const PLAYLIST_BATCH_SIZE = 10;
-export const BATCH_DELAY_MS = 500;
 
 // Spotify collection sets used by both exporter and importer; must stay in sync
 export const BAN_SET = {

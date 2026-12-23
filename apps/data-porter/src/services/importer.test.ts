@@ -77,64 +77,64 @@ const playlist = (description: string | null) => ({
   ],
 });
 
-test('a playlist whose writes all fail is logged as an error only', async () => {
-  Object.assign(globalThis, {
-    Spicetify: {
-      Platform: {
-        RootlistAPI: { createPlaylist: async () => 'spotify:playlist:new' },
-        PlaylistAPI: {
-          add: async () => {
-            throw new Error('nope');
+test('a refused playlist is one error with a reason', async () => {
+  for (const created of [undefined, 'spotify:playlist:new']) {
+    Object.assign(globalThis, {
+      Spicetify: {
+        Platform: {
+          RootlistAPI: { createPlaylist: async () => created },
+          PlaylistAPI: {
+            add: async () => {
+              throw new Error('nope');
+            },
           },
+          PlaylistPermissionsAPI: { setBasePermission: async () => {} },
         },
-        PlaylistPermissionsAPI: { setBasePermission: async () => {} },
+        showNotification: () => {},
       },
-      showNotification: () => {},
-    },
-  });
+    });
 
-  const result = await importData(
-    { playlists: [playlist(null)] } as ExportData,
-    new Set([DATA_TYPE.PLAYLISTS]),
-    new Map(),
-    new Map(),
-    () => {},
-    new AbortController().signal,
-  );
+    const result = await importData(
+      { playlists: [playlist(null)] } as ExportData,
+      new Set([DATA_TYPE.PLAYLISTS]),
+      new Map(),
+      new Map(),
+      () => {},
+      new AbortController().signal,
+    );
 
-  assert.deepEqual(
-    result.log.map((e) => e.status),
-    ['error'],
-  );
+    assert.deepEqual([result.log.map((e) => e.status), result.warnings.length], [['error'], 1]);
+  }
 });
 
-test('merging leaves the existing playlist description alone', async () => {
-  const described: string[] = [];
-  Object.assign(globalThis, {
-    Spicetify: {
-      Platform: {
-        PlaylistAPI: {
-          add: async () => {},
-          getPlaylist: async () => ({ contents: { items: [] } }),
-          updateDetails: async (uri: string) => void described.push(uri),
-        },
+test('merging adds only what is missing, and nothing to a playlist it cannot read', async () => {
+  const merge = async (contents: object) => {
+    const changes: unknown[] = [];
+    const change = async (...args: unknown[]) => void changes.push(args[1]);
+    const getPlaylist = async () => ({ contents });
+    Object.assign(globalThis, {
+      Spicetify: {
+        Platform: { PlaylistAPI: { add: change, updateDetails: change, getPlaylist } },
+        showNotification: () => {},
       },
-      showNotification: () => {},
-    },
+    });
+    const { log } = await importData(
+      { playlists: [playlist('mine')] } as ExportData,
+      new Set([DATA_TYPE.PLAYLISTS]),
+      new Map([[0, CONFLICT_RESOLUTION.MERGE]]),
+      new Map([['p', 'spotify:playlist:old']]),
+      () => {},
+      new AbortController().signal,
+    );
+    return { changes, statuses: log.map((e) => e.status) };
+  };
+
+  // Only the track goes in: the playlist keeps its own description.
+  assert.deepEqual(await merge({ items: [] }), {
+    changes: [['spotify:track:a']],
+    statuses: ['ok'],
   });
-
-  const result = await importData(
-    { playlists: [playlist('mine')] } as ExportData,
-    new Set([DATA_TYPE.PLAYLISTS]),
-    new Map([[0, CONFLICT_RESOLUTION.MERGE]]),
-    new Map([['p', 'spotify:playlist:old']]),
-    () => {},
-    new AbortController().signal,
-  );
-
-  assert.deepEqual(described, []);
-  assert.deepEqual(
-    result.log.map((e) => e.status),
-    ['ok'],
-  );
+  const full = await merge({ items: [{ uri: 'spotify:track:a' }] });
+  assert.deepEqual(full, { changes: [], statuses: ['skipped', 'ok'] });
+  assert.deepEqual(await merge({}), { changes: [], statuses: ['error'] });
 });

@@ -14,6 +14,8 @@ type PaginateOptions = {
   label?: string;
   context: string;
   signal?: AbortSignal;
+  /** The read ended before the total Spotify reported. */
+  onShort?: () => void;
   onProgress?: (p: ProgressInfo) => void;
 };
 
@@ -34,35 +36,32 @@ export async function batchedWrite(
 }
 
 function validatePage<T>(response: unknown, context: string): LibraryPage<T> {
-  const res = validateResponse<Record<string, unknown>>(response, context);
-  if (
-    !Array.isArray(res.items) ||
-    typeof res.totalLength !== 'number' ||
-    typeof res.offset !== 'number' ||
-    typeof res.limit !== 'number' ||
-    res.limit <= 0
-  )
+  const res = validateResponse<Record<string, unknown>>(response, context, true);
+  if (!Array.isArray(res.items) || typeof res.totalLength !== 'number')
     throw new Error(`${context}: invalid page structure`);
   return res as LibraryPage<T>;
 }
 
-/** Reads a `{ items, totalLength, offset, limit }` endpoint to the end, e.g. `LibraryAPI.getTracks`. */
+/** Reads a `{ items, totalLength }` endpoint to the end, e.g. `LibraryAPI.getTracks`. */
 export async function paginate<T>(
-  fetch: (params: { limit: number; offset: number }) => Promise<unknown>,
+  fetch: (params: { limit: number; offset: number }) => Promise<LibraryPage<T>>,
   options: PaginateOptions,
 ): Promise<T[]> {
-  let offset = 0;
   const items: T[] = [];
-  const { context, signal, onProgress, label = context } = options;
+  const { context, signal, onShort, onProgress, label = context } = options;
 
   for (;;) {
     signal?.throwIfAborted();
-    const page = validatePage<T>(await fetch({ limit: PAGE_SIZE, offset }), context);
+    const page = validatePage<T>(await fetch({ limit: PAGE_SIZE, offset: items.length }), context);
     items.push(...page.items);
     onProgress?.({ current: items.length, total: Math.max(page.totalLength, items.length), label });
-    offset += page.items.length;
-    if (page.items.length < PAGE_SIZE) break;
-    if (page.totalLength > 0 && offset >= page.totalLength) break;
+    if (!page.items.length) {
+      if (items.length < page.totalLength) onShort?.();
+      break;
+    }
+    // Spotify may send less than a full page before the end; only a missing total makes that the end.
+    if (page.totalLength > 0 ? items.length >= page.totalLength : page.items.length < PAGE_SIZE)
+      break;
   }
 
   return items;

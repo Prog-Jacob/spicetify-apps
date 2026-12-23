@@ -28,6 +28,12 @@ export const validateResponse = <T>(response: unknown, context: string, rejectNu
   return response as T;
 };
 
+/** A list Spotify should have sent. A missing one is a failed read, never an empty one. */
+export const requireList = <T>(list: T[] | null | undefined, context: string): T[] => {
+  if (!Array.isArray(list)) throw new Error(`${context}: no list in the response`);
+  return list;
+};
+
 // Spicetify's version gate hands https to native Cosmos on Spotify 1.3.x, which can't resolve it,
 // so take the route its wrapper means to: Transport for Spotify's API, its CORS proxy for the rest.
 const TRANSPORT_HOSTS = new Set(['api.spotify.com', 'spclient.wg.spotify.com']);

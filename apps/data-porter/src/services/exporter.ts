@@ -1,21 +1,24 @@
-import { t } from '../i18n';
-import { BAN_SET, DATA_TYPE, BATCH_DELAY_MS, PLAYLIST_BATCH_SIZE } from '../constants';
-import { gql, paginate, getProfile, getPlaylist, fetchRootlistPlaylists } from '@shared/api';
+import { t, type MessageKey } from '../i18n';
+import { BAN_SET, DATA_TYPE } from '../constants';
+import type { ProgressInfo, PlaylistItemDetail } from '@shared/types';
 import {
-  sleep,
+  mapLimit,
   toEpochMs,
   SPOTIFY_URI,
   notifyError,
   toDateString,
   formatArtists,
+  firstImageUrl,
   toDateTimeString,
 } from '@shared/lib';
-import type {
-  ProgressInfo,
-  LibraryTrackItem,
-  LibraryContentItem,
-  PlaylistItemDetail,
-} from '@shared/types';
+import {
+  gql,
+  paginate,
+  getProfile,
+  getPlaylist,
+  requireList,
+  fetchRootlistPlaylists,
+} from '@shared/api';
 import type {
   DataType,
   ExportData,
@@ -24,6 +27,7 @@ import type {
   ExportedPlaylist,
   SearchHistoryItem,
   ExportedRecentTrack,
+  ExportedUserProfile,
   ExportedPlaylistItem,
   ExportedRecentPodcast,
 } from '../types/export';
@@ -40,8 +44,7 @@ export const emptyLibrary = (): ExportedLibrary => ({
 });
 
 function toExportedPlaylistItem(item: PlaylistItemDetail): ExportedPlaylistItem {
-  const added = toEpochMs(item.addedAt);
-  const addedDate = added ? toDateString(added) : '';
+  const addedDate = toDateString(toEpochMs(item.addedAt));
   const base = { track: null, episode: null, localTrack: null, addedDate };
 
   if (item.uri.startsWith(SPOTIFY_URI.EPISODE))
@@ -64,7 +67,7 @@ function toExportedPlaylistItem(item: PlaylistItemDetail): ExportedPlaylistItem 
 
 async function fetchBannedItems(set: string) {
   const result = await Spicetify.Platform.CollectionPlatformAPI.get(set);
-  return (Array.isArray(result) ? result : []).map((item) => ({
+  return requireList(result, set).map((item) => ({
     uri: item.uri,
     ...(item.name && { name: item.name }),
   }));
@@ -75,7 +78,7 @@ async function fetchRecentlyPlayed() {
   const raw = result?.items;
   const music: ExportedRecentTrack[] = [];
   const podcasts: ExportedRecentPodcast[] = [];
-  const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+  const items = requireList(Array.isArray(raw) ? raw : raw?.items, 'RecentsAPI.getContents');
 
   for (const item of items) {
     const uri = item.uri ?? '';
@@ -85,7 +88,7 @@ async function fetchRecentlyPlayed() {
     const contributors = (item.contributors ?? []).filter(
       (c): c is { name: string; uri?: string } => Boolean(c.name),
     );
-    const endTime = toDateTimeString(item.addedAt?.timestamp ?? item.playedAt ?? Date.now());
+    const endTime = toDateTimeString(item.addedAt?.timestamp ?? item.playedAt);
 
     if (type === 'episode') {
       podcasts.push({
@@ -97,7 +100,7 @@ async function fetchRecentlyPlayed() {
     } else {
       music.push({
         endTime,
-        artistName: formatArtists(contributors) || '',
+        artistName: formatArtists(contributors),
         trackName: item.name ?? '',
         uri,
         albumName: item.parent?.name ?? '',
@@ -108,24 +111,23 @@ async function fetchRecentlyPlayed() {
   return { music, podcasts };
 }
 
-async function fetchUserProfile() {
+async function fetchUserProfile(): Promise<ExportedUserProfile> {
   const user = await Spicetify.Platform.UserAPI.getUser();
-  const userId = user.username ?? '';
-  const enriched = await getProfile(userId).catch(() => null);
+  const imageUrl = firstImageUrl(user.images);
+  if (!user.username) throw new Error('UserAPI.getUser: no username in the response');
   const ps = Spicetify.Platform.initialProductState;
   return {
     displayName: user.displayName ?? user.name ?? '',
-    username: userId,
+    username: user.username,
     uri: user.uri ?? '',
-    ...(user.imageUrl && { imageUrl: user.imageUrl }),
-    ...(enriched?.following_count != null && { followingCount: enriched.following_count }),
+    ...(imageUrl && { imageUrl }),
     ...(ps.country && { country: ps.country }),
     ...(ps.product && { product: ps.product }),
   };
 }
 
 type RecentSearchItem = {
-  data?: {
+  data?: null | {
     __typename?: string;
     uri?: string;
     name?: string;
@@ -139,193 +141,169 @@ async function fetchSearchHistory(): Promise<SearchHistoryItem[]> {
   const res = await gql<{
     data?: { recentSearches?: { recentSearchesItems?: { items?: RecentSearchItem[] } } };
   }>('recentSearches', { limit: 50, includeAuthors: false });
-  const items = res?.data?.recentSearches?.recentSearchesItems?.items ?? [];
+  const items = requireList(res.data?.recentSearches?.recentSearchesItems?.items, 'recentSearches');
 
-  return items.map(({ data: d = {} }) => ({
-    type: String(d.__typename ?? '').toLowerCase(),
-    name: String(d.name ?? d.profile?.name ?? d.displayName ?? ''),
-    uri: String(d.uri ?? ''),
-  }));
+  return items.flatMap(({ data: d }) =>
+    d?.uri
+      ? [
+          {
+            type: (d.__typename ?? '').toLowerCase(),
+            name: d.name ?? d.profile?.name ?? d.displayName ?? '',
+            uri: d.uri,
+          },
+        ]
+      : [],
+  );
 }
 
-export async function buildPlaylists(
-  playlistItems: { name: string; uri: string }[],
-  onProgress?: (progress: ProgressInfo) => void,
-  signal?: AbortSignal,
-): Promise<{ playlists: ExportedPlaylist[]; warning?: string }> {
-  const playlists: ExportedPlaylist[] = [];
-  const skipped: string[] = [];
+type OnProgress = (progress: ProgressInfo) => void;
 
-  for (let i = 0; i < playlistItems.length; i++) {
-    signal?.throwIfAborted();
-    if (i > 0 && i % PLAYLIST_BATCH_SIZE === 0) await sleep(BATCH_DELAY_MS);
-
-    const row = playlistItems[i];
-    onProgress?.({
-      current: i + 1,
-      total: playlistItems.length,
-      label: t('progress.playlist', { name: row.name }),
-    });
-
-    const detail = await getPlaylist(row.uri).catch(() => null);
-    if (!detail?.contents) {
-      skipped.push(row.name);
-      continue;
+/** One export, read in parts. A part Spotify refuses becomes a warning, and the rest goes on. */
+export const createExport = (onProgress: OnProgress, signal: AbortSignal) => {
+  const warnings = new Set<string>();
+  const part = async (progress: MessageKey, label: string, read: () => Promise<void>) => {
+    signal.throwIfAborted();
+    onProgress({ current: 0, total: 0, label: t(progress) });
+    try {
+      await read();
+    } catch (e) {
+      signal.throwIfAborted();
+      const msg = t('warn.fetchFailed', { label });
+      if (!warnings.has(msg)) notifyError(e, msg);
+      warnings.add(msg);
     }
-
-    playlists.push({
-      name: row.name,
-      uri: row.uri,
-      lastModifiedDate: toDateString(detail.metadata?.lastModified ?? Date.now()),
-      items: (detail.contents.items ?? []).map(toExportedPlaylistItem),
-      description: detail.metadata?.description ?? null,
-      numberOfFollowers: detail.metadata?.totalFollowers ?? 0,
-    });
-  }
-
-  return {
-    playlists,
-    ...(skipped.length > 0 && {
-      warning: t('warn.playlistsFailed', { count: skipped.length, names: skipped.join(', ') }),
-    }),
   };
+  return { part, warnings };
+};
+
+export async function readPlaylists(
+  rows: { name: string; uri: string }[],
+  warnings: Set<string>,
+  onProgress: OnProgress,
+  signal: AbortSignal,
+): Promise<ExportedPlaylist[]> {
+  const skipped: string[] = [];
+  const playlists: ExportedPlaylist[] = [];
+
+  // Three at a time, so one playlist that never answers does not hold up the rest.
+  const read = async ([i, { name, uri }]: [number, { name: string; uri: string }]) => {
+    onProgress({ current: i + 1, total: rows.length, label: t('progress.playlist', { name }) });
+    try {
+      const { metadata, items } = await getPlaylist(uri);
+      playlists[i] = {
+        name,
+        uri,
+        lastModifiedDate: '', // part of Spotify's format, but the client has no such date
+        items: items.map(toExportedPlaylistItem),
+        description: metadata?.description ?? null,
+        numberOfFollowers: metadata?.totalLikes ?? 0,
+      };
+    } catch (e) {
+      console.error(`[${__APP_NAME__}] ${name}:`, e);
+      skipped.push(name);
+    }
+  };
+  await mapLimit([...rows.entries()], 3, read, { signal });
+  signal.throwIfAborted();
+
+  if (skipped.length)
+    warnings.add(t('warn.playlistsFailed', { count: skipped.length, names: skipped.join(', ') }));
+  return playlists.flat(); // drops the gaps of skipped playlists
 }
 
 export async function exportData(
   selected: Set<DataType>,
-  onProgress: (progress: ProgressInfo) => void,
+  onProgress: OnProgress,
   signal: AbortSignal,
 ): Promise<ExportResult> {
   const data: ExportData = {};
-  const warnings: string[] = [];
+  const library = emptyLibrary();
+  const nameOf = (type: DataType) => t(`dataType.${type}`);
+  const { part, warnings } = createExport(onProgress, signal);
+  const warnIncomplete = (label: string) => warnings.add(t('warn.incomplete', { label }));
+  const pageOptions = (context: string, label: string) => ({
+    label,
+    signal,
+    context,
+    onProgress,
+    onShort: () => warnIncomplete(label),
+  });
 
-  const tryFetch = async <T>(label: string, fn: () => Promise<T>): Promise<T | null> => {
-    try {
-      return await fn();
-    } catch (e) {
-      signal?.throwIfAborted();
-      const msg = t('warn.fetchFailed', { label });
-      warnings.push(msg);
-      notifyError(e, msg);
-      return null;
-    }
+  const read = async (type: DataType, progress: MessageKey, fn: () => Promise<void>) => {
+    if (selected.has(type)) await part(progress, nameOf(type), fn);
   };
 
-  const needsLibraryScan = ([DATA_TYPE.ALBUMS, DATA_TYPE.ARTISTS, DATA_TYPE.SHOWS] as const).some(
-    (dt) => selected.has(dt),
+  await read(DATA_TYPE.PLAYLISTS, 'progress.fetchingPlaylistList', async () => {
+    const rows = await fetchRootlistPlaylists(signal);
+    data.playlists = await readPlaylists(rows, warnings, onProgress, signal);
+  });
+
+  await read(DATA_TYPE.LIKED_SONGS, 'progress.fetchingLikedSongs', async () => {
+    const tracks = await paginate(
+      (page) => Spicetify.Platform.LibraryAPI.getTracks(page),
+      pageOptions('LibraryAPI.getTracks', nameOf(DATA_TYPE.LIKED_SONGS)),
+    );
+    library.tracks = tracks.map(({ name, uri, album, artists }) => ({
+      name,
+      artist: formatArtists(artists),
+      album: album?.name ?? '',
+      uri,
+    }));
+  });
+
+  // Albums, artists and shows share one read.
+  const saved = [DATA_TYPE.ALBUMS, DATA_TYPE.ARTISTS, DATA_TYPE.SHOWS].filter((type) =>
+    selected.has(type),
   );
-
-  let libraryContents: LibraryContentItem[] | null = null;
-  if (needsLibraryScan) {
-    onProgress({ current: 0, total: 0, label: t('progress.scanningLibrary') });
-    libraryContents = await tryFetch(t('progress.scanningLibrary'), () =>
-      paginate<LibraryContentItem>((params) => Spicetify.Platform.LibraryAPI.getContents(params), {
-        context: 'LibraryAPI.getContents',
-        onProgress,
-        label: t('progress.scanningLibrary'),
-        signal,
-      }),
-    );
-  }
-
-  if (selected.has(DATA_TYPE.PLAYLISTS)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingPlaylistList') });
-    const playlistItems = await tryFetch(t('dataType.playlists'), () =>
-      fetchRootlistPlaylists(signal),
-    );
-    if (playlistItems) {
-      onProgress({
-        current: 0,
-        total: playlistItems.length,
-        label: t('progress.fetchingPlaylists'),
-      });
-      const result = await tryFetch(t('dataType.playlists'), () =>
-        buildPlaylists(playlistItems, onProgress, signal),
+  if (saved.length) {
+    const label = saved.map(nameOf).join(', ');
+    await part('progress.scanningLibrary', label, async () => {
+      const items = await paginate(
+        (page) => Spicetify.Platform.LibraryAPI.getContents(page),
+        pageOptions('LibraryAPI.getContents', label),
       );
-      if (result) {
-        data.playlists = result.playlists;
-        if (result.warning) warnings.push(result.warning);
+      for (const { type, name, uri, artists, publisher } of items) {
+        if (type === 'album' && selected.has(DATA_TYPE.ALBUMS))
+          library.albums.push({ artist: formatArtists(artists), album: name, uri });
+        else if (type === 'artist' && selected.has(DATA_TYPE.ARTISTS))
+          library.artists.push({ name, uri });
+        else if (type === 'show' && selected.has(DATA_TYPE.SHOWS))
+          library.shows.push({ name, publisher: publisher ?? '', uri });
       }
-    }
-  }
-
-  const library = emptyLibrary();
-
-  if (selected.has(DATA_TYPE.LIKED_SONGS)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingLikedSongs') });
-    const tracks = await tryFetch(t('dataType.likedSongs'), async () => {
-      const items = await paginate<LibraryTrackItem>(
-        (params) => Spicetify.Platform.LibraryAPI.getTracks(params),
-        {
-          context: 'LibraryAPI.getTracks',
-          onProgress,
-          label: t('dataType.likedSongs'),
-          signal,
-        },
-      );
-      return items.map((item) => ({
-        name: item.name,
-        artist: formatArtists(item.artists),
-        album: item.album?.name ?? '',
-        uri: item.uri,
-      }));
     });
-    if (tracks) library.tracks = tracks;
   }
 
-  if (libraryContents) {
-    for (const item of libraryContents) {
-      if (item.type === 'album' && selected.has(DATA_TYPE.ALBUMS))
-        library.albums.push({
-          artist: formatArtists(item.artists),
-          album: item.name,
-          uri: item.uri,
-        });
-      else if (item.type === 'artist' && selected.has(DATA_TYPE.ARTISTS))
-        library.artists.push({ name: item.name, uri: item.uri });
-      else if (item.type === 'show' && selected.has(DATA_TYPE.SHOWS))
-        library.shows.push({ name: item.name, publisher: item.publisher ?? '', uri: item.uri });
-    }
-  }
+  await read(DATA_TYPE.EPISODES, 'progress.fetchingEpisodes', async () => {
+    const { items } = await getPlaylist(SPOTIFY_URI.YOUR_EPISODES);
+    library.episodes = items.map(({ name, uri }) => ({ name, uri }));
+  });
 
-  if (selected.has(DATA_TYPE.EPISODES)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingEpisodes') });
-    const eps = await tryFetch(t('dataType.episodes'), async () => {
-      const detail = await getPlaylist(SPOTIFY_URI.YOUR_EPISODES);
-      return (detail?.contents?.items ?? []).map((ep) => ({
-        name: ep.name,
-        uri: ep.uri,
-      }));
+  for (const [list, set] of [
+    ['bannedArtists', BAN_SET.ARTISTS],
+    ['bannedTracks', BAN_SET.TRACKS],
+    ['excludedFromTaste', BAN_SET.TASTE],
+  ] as const)
+    await read(DATA_TYPE.BANNED_CONTENT, 'progress.fetchingBannedContent', async () => {
+      library[list] = await fetchBannedItems(set);
     });
-    if (eps) library.episodes = eps;
-  }
 
-  if (selected.has(DATA_TYPE.BANNED_CONTENT)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingBannedContent') });
-    const label = t('dataType.bannedContent');
-    library.bannedArtists = (await tryFetch(label, () => fetchBannedItems(BAN_SET.ARTISTS))) ?? [];
-    library.bannedTracks = (await tryFetch(label, () => fetchBannedItems(BAN_SET.TRACKS))) ?? [];
-    library.excludedFromTaste =
-      (await tryFetch(label, () => fetchBannedItems(BAN_SET.TASTE))) ?? [];
-  }
+  if (Object.values(library).some((items) => items.length > 0)) data.library = library;
 
-  if (Object.values(library).some((arr) => arr.length > 0)) data.library = library;
+  await read(DATA_TYPE.RECENTLY_PLAYED, 'progress.fetchingRecentlyPlayed', async () => {
+    data.recentlyPlayed = await fetchRecentlyPlayed();
+  });
 
-  if (selected.has(DATA_TYPE.RECENTLY_PLAYED)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingRecentlyPlayed') });
-    const recents = await tryFetch(t('dataType.recentlyPlayed'), fetchRecentlyPlayed);
-    if (recents) data.recentlyPlayed = recents;
-  }
-  if (selected.has(DATA_TYPE.PROFILE)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingUserProfile') });
-    const profile = await tryFetch(t('dataType.profile'), fetchUserProfile);
-    if (profile) data.profile = profile;
-  }
-  if (selected.has(DATA_TYPE.SEARCH_HISTORY)) {
-    onProgress({ current: 0, total: 0, label: t('progress.fetchingSearchHistory') });
-    const history = await tryFetch(t('dataType.searchHistory'), fetchSearchHistory);
-    if (history?.length) data.searchHistory = history;
-  }
+  await read(DATA_TYPE.PROFILE, 'progress.fetchingUserProfile', async () => {
+    const profile = (data.profile = await fetchUserProfile());
+    const more = await getProfile(profile.username).catch(() => null);
+    if (more) profile.followingCount = more.following_count;
+    else warnIncomplete(nameOf(DATA_TYPE.PROFILE));
+  });
 
-  return { data, warnings, userName: data.profile?.username };
+  await read(DATA_TYPE.SEARCH_HISTORY, 'progress.fetchingSearchHistory', async () => {
+    const history = await fetchSearchHistory();
+    if (history.length) data.searchHistory = history;
+  });
+
+  return { data, warnings: [...warnings], userName: data.profile?.username };
 }

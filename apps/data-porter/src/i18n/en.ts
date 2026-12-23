@@ -24,7 +24,6 @@ const en = {
   'export.exportUserData': 'Export User Data',
   'export.friends': 'Your friends',
   'export.failed': 'Export Failed',
-  'export.downloaded': 'File downloaded',
 
   // Import page
   'import.title': 'Import Data',
@@ -102,7 +101,6 @@ const en = {
   'progress.starting': 'Starting',
   'progress.cancelling': 'Cancelling',
   'progress.scanningLibrary': 'Scanning library',
-  'progress.fetchingPlaylists': 'Fetching playlists',
   'progress.fetchingLikedSongs': 'Fetching liked songs',
   'progress.playlist': 'Playlist: {name}',
   'progress.savingLikedSongs': 'Saving liked songs',
@@ -128,14 +126,13 @@ const en = {
     other: '# local tracks skipped',
   } as PluralEntry,
   'log.playlistSkipped': '"{name}" skipped',
-  'log.playlistFailed': '"{name}" failed',
   'log.playlistCreated': {
-    one: 'Created "{name}" \u2014 # track',
-    other: 'Created "{name}" \u2014 # tracks',
+    one: 'Created "{name}": # track',
+    other: 'Created "{name}": # tracks',
   } as PluralEntry,
   'log.playlistMerged': {
-    one: 'Merged into "{name}" \u2014 # track',
-    other: 'Merged into "{name}" \u2014 # tracks',
+    one: 'Merged into "{name}": # track',
+    other: 'Merged into "{name}": # tracks',
   } as PluralEntry,
   'log.localSkipped': {
     one: '"{name}": # local track skipped',
@@ -149,7 +146,6 @@ const en = {
     one: '"{name}": # duplicate skipped',
     other: '"{name}": # duplicates skipped',
   } as PluralEntry,
-  'log.mergeReadFailed': '"{name}": could not read for merge, duplicates may exist',
   'log.saved': '{count} {noun}',
   'log.failed': 'Failed: {label}',
   'log.descriptionFailed': '"{name}": failed to set description',
@@ -162,6 +158,7 @@ const en = {
   } as PluralEntry,
   'warn.noPublicData': 'This user has no public playlists or followed artists to export.',
   'warn.fetchFailed': 'Failed to fetch {label}',
+  'warn.incomplete': 'Spotify sent only part of this: {label}',
   'warn.cancelled': 'Import cancelled. Everything listed above was already added and stays.',
   'warn.cancelledEmpty': 'Import cancelled before anything was added.',
   'error.invalidProfile': 'Invalid Spotify profile URL or user ID.',
@@ -169,8 +166,8 @@ const en = {
   'error.notJsonObject': '"{fileName}" must be a JSON object',
   'error.invalidPlaylists': '"{fileName}": invalid playlists array',
   'error.invalidLibrary': '"{fileName}": invalid library object',
-  'error.unrecognizedFormat':
-    '"{fileName}" is not a recognized format. Expected a Data Porter export or Spotify YourLibrary.json / Playlist1.json.',
+  'error.nothingToImport':
+    '"{fileName}" has nothing to import. Expected a Data Porter export or Spotify YourLibrary.json / Playlist1.json.',
   'error.fileTooLargeSize': '"{name}" is too large ({size} MB). Maximum is {max} MB.',
   'error.unexpected': 'Something went wrong',
 

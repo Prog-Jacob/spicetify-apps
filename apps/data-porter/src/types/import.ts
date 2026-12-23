@@ -10,6 +10,7 @@ export type ParsedFile = {
   data: ExportData;
   sourceFormat: SourceFormat;
   fileName: string;
+  warnings?: string[];
 };
 
 export type ImportLogEntry = {

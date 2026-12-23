@@ -5,7 +5,7 @@ import React, { useState, useRef } from 'react';
 import type { ParsedFile } from '../types/import';
 import { cn, notifyError, parseSpotifyRef } from '@shared/lib';
 import { TextComponent, Input, SpicetifyIcon } from '@ui/components';
-import { parseImportFile, parseImportText, checkFileSize } from '../services/file-parser';
+import { checkFileSize, parseImportFile } from '../services/file-parser';
 
 type FileDropZoneProps = {
   onFileSelected: (parsed: ParsedFile) => void;
@@ -38,16 +38,14 @@ const FileDropZone = ({ onFileSelected, onProfileImport }: FileDropZoneProps) =>
 
     setFetching(true);
     try {
-      const res = await fetch(trimmed, { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch(trimmed, { signal: AbortSignal.timeout(60_000) });
       if (!res.ok) throw new Error(t('import.failed'));
 
       const fileName = trimmed.split('/').pop()?.split('?')[0] || 'import.json';
       const length = Number(res.headers.get('content-length'));
       if (length) checkFileSize(length, fileName);
 
-      const text = await res.text();
-      checkFileSize(new Blob([text]).size, fileName);
-      onFileSelected(parseImportText(text, fileName));
+      onFileSelected(await parseImportFile(new File([await res.blob()], fileName)));
     } catch (e) {
       notifyError(e);
     } finally {

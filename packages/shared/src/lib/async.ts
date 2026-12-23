@@ -1,6 +1,15 @@
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Rejects when `work` takes longer than `ms`: some Spotify calls never answer. */
+export const withTimeout = <T>(work: Promise<T>, ms: number, context: string): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${context}: no answer`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
+
 /** Runs `fn` over `items` with at most `limit` in flight, stopping early once `signal` aborts or `fn` gives false. */
 export const mapLimit = async <T>(
   items: readonly T[],

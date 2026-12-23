@@ -19,12 +19,7 @@ export type LibraryContentItem = {
   addedAt?: string;
 };
 
-export type LibraryPage<T> = {
-  items: T[];
-  offset: number;
-  limit: number;
-  totalLength: number;
-};
+export type LibraryPage<T> = { items: T[]; totalLength: number };
 
 export type PlaylistItemDetail = {
   uri: string;
@@ -36,11 +31,9 @@ export type PlaylistItemDetail = {
 };
 
 export type PlaylistDetail = {
-  error?: unknown;
   metadata?: {
-    lastModified?: number;
     description?: string;
-    totalFollowers?: number;
+    totalLikes?: number;
   };
   contents?: { items?: PlaylistItemDetail[] };
 };
@@ -74,7 +67,7 @@ export type SpotifyUserProfile = {
   username?: string;
   displayName?: string;
   name?: string;
-  imageUrl?: string;
+  images?: SpotifyImage[];
 };
 
 export type ProgressInfo = {

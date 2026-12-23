@@ -4,7 +4,6 @@ import { addLikedSongs } from './liked-songs';
 import { MusicGraph } from '../graph/music-graph';
 import { NODE_TYPE, EDGE_TYPE } from '../constants';
 import { ingestArtists, rememberImage } from './ingest';
-import type { LibraryContentItem } from '@shared/types';
 import { notifyError, toEpochMs, firstImageUrl, mapLimit } from '@shared/lib';
 import { paginate, fetchRootlistPlaylists, listSocialGraph } from '@shared/api';
 import { urisOf, type ProfileReads, attachUserPlaylists } from './profile-reads';
@@ -28,7 +27,7 @@ export async function buildLibraryGraph({ signal, onProgress }: CrawlOptions = {
   const [user, [contents, playlists], social] = await Promise.all([
     Spicetify.Platform.UserAPI.getUser(),
     Promise.all([
-      paginate<LibraryContentItem>((p) => Spicetify.Platform.LibraryAPI.getContents(p), {
+      paginate((p) => Spicetify.Platform.LibraryAPI.getContents(p), {
         context: 'LibraryAPI.getContents',
         signal,
         onProgress: ({ current, total }) =>
@@ -51,7 +50,7 @@ export async function buildLibraryGraph({ signal, onProgress }: CrawlOptions = {
     type: NODE_TYPE.USER,
     label: user.displayName ?? user.name ?? t('graph.you'),
   });
-  rememberImage(images, userUri, user.imageUrl);
+  rememberImage(images, userUri, firstImageUrl(user.images));
 
   const people = (social?.friends ?? []).filter((person) => person.uri !== userUri);
   for (const person of people) {

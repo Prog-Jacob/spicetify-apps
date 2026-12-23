@@ -29,22 +29,15 @@ async function importPlaylist(
     return;
   }
 
-  let targetUri: string;
+  const mergeInto = resolution === CONFLICT_RESOLUTION.MERGE ? existingUri : undefined;
+  let targetUri = mergeInto ?? '';
 
-  if (resolution === CONFLICT_RESOLUTION.MERGE && existingUri) {
-    targetUri = existingUri;
-  } else {
+  if (!mergeInto) {
     const result = await Spicetify.Platform.RootlistAPI.createPlaylist(playlist.name, {
       before: 'end',
     });
     targetUri = typeof result === 'string' ? result : (result?.uri ?? '');
-    if (!targetUri) {
-      log.push({
-        label: t('log.playlistFailed', { name: playlist.name }),
-        status: LOG_STATUS.ERROR,
-      });
-      return;
-    }
+    if (!targetUri) throw new Error('RootlistAPI.createPlaylist: no uri in the response');
     onCreated(targetUri);
 
     if (playlist.description) {
@@ -84,34 +77,20 @@ async function importPlaylist(
       status: LOG_STATUS.SKIPPED,
     });
 
-  // On merge, filter out tracks already in the playlist to avoid duplicates.
-  if (resolution === CONFLICT_RESOLUTION.MERGE && trackUris.length > 0) {
-    const detail = await getPlaylist(targetUri);
-
-    if (!detail?.contents) {
+  // A merge adds only what is missing, so a playlist it cannot read gets nothing.
+  if (mergeInto && trackUris.length > 0) {
+    const existing = new Set((await getPlaylist(mergeInto)).items.map((item) => item.uri));
+    const missing = trackUris.filter((uri) => !existing.has(uri));
+    const dupes = trackUris.length - missing.length;
+    trackUris = missing;
+    if (dupes > 0)
       log.push({
-        label: t('log.mergeReadFailed', { name: playlist.name }),
+        label: t('log.duplicatesSkipped', { name: playlist.name, count: dupes }),
         status: LOG_STATUS.SKIPPED,
       });
-    } else {
-      const items = detail.contents.items ?? [];
-
-      if (items.length > 0) {
-        const existing = new Set(items.map((i) => i.uri));
-        const before = trackUris.length;
-        trackUris = trackUris.filter((uri) => !existing.has(uri));
-        const dupes = before - trackUris.length;
-        if (dupes > 0)
-          log.push({
-            label: t('log.duplicatesSkipped', { name: playlist.name, count: dupes }),
-            status: LOG_STATUS.SKIPPED,
-          });
-      }
-    }
   }
 
-  const logKey =
-    resolution === CONFLICT_RESOLUTION.MERGE ? 'log.playlistMerged' : 'log.playlistCreated';
+  const logKey = mergeInto ? 'log.playlistMerged' : 'log.playlistCreated';
   let added = 0;
   try {
     await batchedWrite(
@@ -127,8 +106,8 @@ async function importPlaylist(
       },
     );
   } catch (e) {
-    // a cancel keeps what already landed
-    if (!signal.aborted || !added) throw e;
+    // a cancel keeps what already landed, and a new playlist exists even while empty
+    if (!signal.aborted || (!added && mergeInto)) throw e;
   }
   log.push({ label: t(logKey, { name: playlist.name, count: added }), status: LOG_STATUS.OK });
 }

@@ -1,7 +1,6 @@
 import { SPOTIFY_URI } from '@shared/lib';
 import type { LibraryContents } from './library';
 import { NODE_TYPE, EDGE_TYPE } from '../constants';
-import type { LibraryTrackItem } from '@shared/types';
 import { gql, paginate, getPlaylist } from '@shared/api';
 import type { NodeType, EdgeType, GraphNode } from '../types/graph';
 import { parseAlbumTracks, parseArtistOverview } from './graphql-enrichment';
@@ -17,11 +16,9 @@ import {
 type Expander = (library: LibraryContents, node: GraphNode, signal?: AbortSignal) => Promise<void>;
 
 const expandPlaylist: Expander = async (library, node, signal) => {
-  const detail = await getPlaylist(node.uri);
+  const { items } = await getPlaylist(node.uri);
   signal?.throwIfAborted();
-  // an unreadable playlist must fail, or it would be marked expanded with nothing in it
-  if (!detail) throw new Error(`Could not read ${node.uri}`);
-  ingestPlaylistTracks(library, node.uri, detail.contents?.items ?? []);
+  ingestPlaylistTracks(library, node.uri, items);
 };
 
 const expandArtist: Expander = async (library, node, signal) => {
@@ -43,10 +40,10 @@ const expandAlbum: Expander = async (library, node, signal) => {
 
 // Liked Songs is a playlist the PlaylistAPI cannot read; its contents come from the library.
 const expandLikedSongs: Expander = async (library, node, signal) => {
-  const tracks = await paginate<LibraryTrackItem>(
-    (p) => Spicetify.Platform.LibraryAPI.getTracks(p),
-    { context: 'LibraryAPI.getTracks', signal },
-  );
+  const tracks = await paginate((p) => Spicetify.Platform.LibraryAPI.getTracks(p), {
+    context: 'LibraryAPI.getTracks',
+    signal,
+  });
   signal?.throwIfAborted();
   for (const track of tracks) {
     ingestTrack(library, track);

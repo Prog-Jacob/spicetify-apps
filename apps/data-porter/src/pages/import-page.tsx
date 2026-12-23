@@ -20,6 +20,7 @@ import {
   ProgressCard,
   TextComponent,
   ButtonPrimary,
+  WarningBanner,
   ButtonTertiary,
   ButtonSecondary,
 } from '@ui/components';
@@ -194,7 +195,7 @@ const ImportPage = () => {
     dispatch({ type: 'start', label: 'progress.starting' });
 
     try {
-      const { data, userName } = await exportPublicProfile(
+      const { data, userName, warnings } = await exportPublicProfile(
         input,
         (progress) => {
           if (!signal.aborted) dispatch({ type: 'progress', progress });
@@ -202,9 +203,11 @@ const ImportPage = () => {
         signal,
       );
       if (signal.aborted) return;
+      if (!getAvailableCounts(data).size) return dispatch({ type: 'fail', warnings });
+      const sourceFormat = SOURCE_FORMAT.PROFILE;
       dispatch({
         type: 'load',
-        parsed: { data, sourceFormat: SOURCE_FORMAT.PROFILE, fileName: userName ?? input },
+        parsed: { data, warnings, sourceFormat, fileName: userName ?? input },
       });
     } catch (e) {
       if (signal.aborted) return;
@@ -262,6 +265,8 @@ const ImportPage = () => {
               onPreview={(previewing) => dispatch({ type: 'preview', previewing })}
             />
           </div>
+
+          <WarningBanner warnings={state.parsed.warnings ?? []} />
 
           <ButtonPrimary
             onClick={() => detectConflictsAndImport(state)}

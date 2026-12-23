@@ -19,7 +19,6 @@
   "export.exportUserData": "تصدير بيانات المستخدم",
   "export.friends": "أصدقاؤك",
   "export.failed": "فشل التصدير",
-  "export.downloaded": "تم تحميل الملف",
 
   "import.title": "استيراد البيانات",
   "import.subtitle": "ارفع ملف JSON أو اجلب من ملف تعريف عام على سبوتيفاي.",
@@ -99,7 +98,6 @@
   "progress.starting": "جارٍ البدء",
   "progress.cancelling": "جارٍ الإلغاء",
   "progress.scanningLibrary": "فحص المكتبة",
-  "progress.fetchingPlaylists": "جلب قوائم التشغيل",
   "progress.fetchingLikedSongs": "جلب الأغاني المعجبة",
   "progress.playlist": "قائمة تشغيل: {name}",
   "progress.savingLikedSongs": "حفظ الأغاني المعجبة",
@@ -128,22 +126,21 @@
     "other": "تم تخطي # مقطع محلي"
   },
   "log.playlistSkipped": "تم تخطي \"{name}\"",
-  "log.playlistFailed": "فشل \"{name}\"",
   "log.playlistCreated": {
-    "zero": "تم إنشاء \"{name}\" — بلا مقاطع",
-    "one": "تم إنشاء \"{name}\" — مقطع واحد",
-    "two": "تم إنشاء \"{name}\" — مقطعان",
-    "few": "تم إنشاء \"{name}\" — # مقاطع",
-    "many": "تم إنشاء \"{name}\" — # مقطعًا",
-    "other": "تم إنشاء \"{name}\" — # مقطع"
+    "zero": "تم إنشاء \"{name}\": بلا مقاطع",
+    "one": "تم إنشاء \"{name}\": مقطع واحد",
+    "two": "تم إنشاء \"{name}\": مقطعان",
+    "few": "تم إنشاء \"{name}\": # مقاطع",
+    "many": "تم إنشاء \"{name}\": # مقطعًا",
+    "other": "تم إنشاء \"{name}\": # مقطع"
   },
   "log.playlistMerged": {
-    "zero": "تم الدمج في \"{name}\" — بلا مقاطع",
-    "one": "تم الدمج في \"{name}\" — مقطع واحد",
-    "two": "تم الدمج في \"{name}\" — مقطعان",
-    "few": "تم الدمج في \"{name}\" — # مقاطع",
-    "many": "تم الدمج في \"{name}\" — # مقطعًا",
-    "other": "تم الدمج في \"{name}\" — # مقطع"
+    "zero": "تم الدمج في \"{name}\": بلا مقاطع",
+    "one": "تم الدمج في \"{name}\": مقطع واحد",
+    "two": "تم الدمج في \"{name}\": مقطعان",
+    "few": "تم الدمج في \"{name}\": # مقاطع",
+    "many": "تم الدمج في \"{name}\": # مقطعًا",
+    "other": "تم الدمج في \"{name}\": # مقطع"
   },
   "log.localSkipped": {
     "zero": "\"{name}\": لم يُتخطَّ أي مقطع محلي",
@@ -169,7 +166,6 @@
     "many": "\"{name}\": تم تخطي # مكررًا",
     "other": "\"{name}\": تم تخطي # مكرر"
   },
-  "log.mergeReadFailed": "\"{name}\": تعذرت القراءة للدمج، قد توجد مكررات",
   "log.saved": "{count} {noun}",
   "log.failed": "فشل: {label}",
   "log.descriptionFailed": "\"{name}\": فشل تعيين الوصف",
@@ -185,6 +181,7 @@
   },
   "warn.noPublicData": "لا توجد قوائم تشغيل عامة أو فنانون متابَعون لهذا المستخدم.",
   "warn.fetchFailed": "فشل جلب {label}",
+  "warn.incomplete": "أرسل سبوتيفاي جزءاً فقط من: {label}",
   "warn.cancelled": "أُلغي الاستيراد. كل ما يظهر أعلاه أُضيف بالفعل وسيبقى.",
   "warn.cancelledEmpty": "أُلغي الاستيراد قبل إضافة أي شيء.",
   "error.invalidProfile": "رابط ملف سبوتيفاي الشخصي أو معرّف المستخدم غير صالح.",
@@ -192,7 +189,7 @@
   "error.notJsonObject": "\"{fileName}\" يجب أن يكون كائن JSON",
   "error.invalidPlaylists": "\"{fileName}\": مصفوفة قوائم التشغيل غير صالحة",
   "error.invalidLibrary": "\"{fileName}\": كائن المكتبة غير صالح",
-  "error.unrecognizedFormat": "\"{fileName}\" ليس بصيغة معروفة. يُتوقع تصدير Data Porter أو Spotify YourLibrary.json / Playlist1.json.",
+  "error.nothingToImport": "\"{fileName}\" لا يحتوي على شيء يمكن استيراده. يُتوقع تصدير Data Porter أو Spotify YourLibrary.json / Playlist1.json.",
   "error.fileTooLargeSize": "\"{name}\" كبير جداً ({size} ميغابايت). الحد الأقصى {max} ميغابايت.",
   "error.unexpected": "حدث خطأ غير متوقع",
 

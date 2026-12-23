@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import type { ProgressInfo } from '@shared/types';
-import { buildPlaylists, emptyLibrary } from './exporter';
-import type { ExportResult, ExportedPlaylist } from '../types/export';
+import type { ExportData, ExportResult } from '../types/export';
+import { createExport, emptyLibrary, readPlaylists } from './exporter';
 import { parseUserId, ValidationError, SPOTIFY_URI } from '@shared/lib';
 import { getProfile, getFollowing, listPublicPlaylists } from '@shared/api';
 
@@ -10,48 +10,29 @@ export async function exportPublicProfile(
   onProgress: (progress: ProgressInfo) => void,
   signal: AbortSignal,
 ): Promise<ExportResult> {
-  const warnings: string[] = [];
   const userId = parseUserId(userInput);
-  let playlists: ExportedPlaylist[] = [];
   if (!userId) throw new ValidationError(t('error.invalidProfile'));
 
-  signal?.throwIfAborted();
   onProgress({ current: 0, total: 0, label: t('progress.fetchingProfile') });
+  const { name } = await getProfile(userId);
 
-  const profile = await getProfile(userId);
+  const data: ExportData = {};
+  const { part, warnings } = createExport(onProgress, signal);
 
-  const userName = profile.name;
-  const total = profile.total_public_playlists_count;
-  const progress = (current: number) =>
-    onProgress({ current, total: total ?? 0, label: t('progress.fetchingPlaylistList') });
-  progress(0);
-  const playlistItems = await listPublicPlaylists(userId, { signal, onProgress: progress });
+  await part('progress.fetchingPlaylistList', t('dataType.playlists'), async () => {
+    const label = t('progress.fetchingPlaylistList');
+    const rows = await listPublicPlaylists(userId, { label, signal, onProgress });
+    if (rows.length) data.playlists = await readPlaylists(rows, warnings, onProgress, signal);
+  });
 
-  if (playlistItems.length > 0) {
-    onProgress({ current: 0, total: playlistItems.length, label: t('progress.fetchingPlaylists') });
-    const result = await buildPlaylists(playlistItems, onProgress, signal);
-    playlists = result.playlists;
-    if (result.warning) warnings.push(result.warning);
-  }
+  await part('progress.fetchingArtists', t('dataType.artists'), async () => {
+    const artists = (await getFollowing(userId)).flatMap(({ uri, name }) =>
+      uri?.startsWith(SPOTIFY_URI.ARTIST) ? [{ name: name ?? uri, uri }] : [],
+    );
+    if (artists.length) data.library = { ...emptyLibrary(), artists };
+  });
 
-  signal?.throwIfAborted();
-  onProgress({ current: 0, total: 0, label: t('progress.fetchingArtists') });
+  if (!data.playlists && !data.library && !warnings.size) warnings.add(t('warn.noPublicData'));
 
-  const following = await getFollowing(userId);
-  const artists = following.flatMap(({ uri, name }) =>
-    uri?.startsWith(SPOTIFY_URI.ARTIST) ? [{ name: name ?? uri, uri }] : [],
-  );
-
-  if (!playlists.length && !artists.length) {
-    warnings.push(t('warn.noPublicData'));
-  }
-
-  return {
-    data: {
-      ...(playlists.length > 0 && { playlists }),
-      ...(artists.length > 0 && { library: { ...emptyLibrary(), artists } }),
-    },
-    userName: userName || userId,
-    warnings,
-  };
+  return { data, warnings: [...warnings], userName: name || userId };
 }

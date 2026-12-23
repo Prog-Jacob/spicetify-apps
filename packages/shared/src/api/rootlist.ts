@@ -1,3 +1,4 @@
+import { requireList } from './cosmos';
 import type { RootlistItem } from '../types/platform';
 
 export type PlaylistRef = Pick<RootlistItem, 'name' | 'uri' | 'images'>;
@@ -10,9 +11,9 @@ const collect = (items: RootlistItem[], out: PlaylistRef[]): void => {
 };
 
 export async function fetchRootlistPlaylists(signal?: AbortSignal): Promise<PlaylistRef[]> {
-  const { items = [] } = await Spicetify.Platform.RootlistAPI.getContents();
+  const { items } = await Spicetify.Platform.RootlistAPI.getContents();
   signal?.throwIfAborted();
   const out: PlaylistRef[] = [];
-  collect(items, out);
+  collect(requireList(items, 'RootlistAPI.getContents'), out);
   return out;
 }
