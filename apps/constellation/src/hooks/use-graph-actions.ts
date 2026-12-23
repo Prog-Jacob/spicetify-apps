@@ -59,16 +59,15 @@ export const useGraphActions = ({
   }, [unhide, undoable]);
 
   const exportData = useCallback(() => {
-    downloadJson(toSnapshot(graph, liveSet), 'constellation.json');
-    notifyDone(t('actions.exportSaved'));
+    const file = downloadJson(toSnapshot(graph, liveSet), __APP_NAME__);
+    notifyDone(`${t('saved')} ${file}`);
   }, [graph, liveSet]);
 
   const exportImage = useCallback(async () => {
     try {
       const blob = await viewRef.current?.capturePng();
       if (!blob) throw new Error(t('actions.imageEmpty'));
-      downloadBlob(blob, 'constellation.png');
-      notifyDone(t('actions.exportSaved'));
+      notifyDone(`${t('saved')} ${downloadBlob(blob, __APP_NAME__, 'png')}`);
     } catch (e) {
       notifyError(e, t('actions.imageFailed'));
     }

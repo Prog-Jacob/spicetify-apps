@@ -32,7 +32,7 @@
 
 ## Export
 
-Choose what to include. Data Porter saves it all as one JSON file.
+Choose what to include. Data Porter saves it all as one JSON file in your Downloads folder. You can also copy it.
 
 | Data            | Can import | What you get                                           |
 | --------------- | :--------: | ------------------------------------------------------ |
@@ -85,7 +85,7 @@ Apply one choice to all playlists, or choose one by one. Merge for all shows onl
 
 - **Local files are skipped.** Spotify has no API to add local files.
 - **Some episodes from Spotify's official export are skipped.** That export leaves out the URI for some episodes. The log counts them for each playlist.
-- **Files over 20 MB are refused.**
+- **Files over 200 MB are refused.**
 
 ## More
 

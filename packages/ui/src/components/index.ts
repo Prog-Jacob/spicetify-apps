@@ -11,6 +11,7 @@ export * from './app-root';
 export * from './filter-bar';
 export * from './error-card';
 export * from './page-shell';
+export * from './copy-button';
 export * from './empty-state';
 export * from './icon-button';
 export * from './toggle-chip';

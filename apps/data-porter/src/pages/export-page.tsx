@@ -3,20 +3,18 @@ import React, { useState } from 'react';
 import { exportData } from '../services/exporter';
 import type { ProgressInfo } from '@shared/types';
 import { useAbortController } from '@shared/hooks';
-import { EXPORT_FILENAME_PREFIX } from '../constants';
 import FriendPicker from '../components/friend-picker';
 import DataTypeGrid from '../components/data-type-grid';
 import ExportSummary from '../components/export-summary';
 import { ALL_DATA_TYPES as DATA_TYPES } from '../data-types';
 import type { DataType, ExportResult } from '../types/export';
 import { exportPublicProfile } from '../services/profile-export';
-import { downloadJson, errorMessage, notifyDone, notifyError, ValidationError } from '@shared/lib';
+import { notifyError, errorMessage, ValidationError } from '@shared/lib';
 import {
   Input,
   ErrorCard,
   PageShell,
   ProgressCard,
-  SpicetifyIcon,
   SegmentedTabs,
   TextComponent,
   ButtonPrimary,
@@ -62,7 +60,7 @@ const ExportPage = ({ onGoToImport }: ExportPageProps) => {
           ? await exportPublicProfile(userInput, onProgress, signal)
           : await exportData(selected, onProgress, signal);
       if (signal.aborted) return;
-      const isEmpty = Object.keys(result.data).length === 0;
+      const isEmpty = !DATA_TYPES.some(({ getCount }) => getCount(result.data));
       setRun(
         result.warnings.length > 0 && isEmpty
           ? { status: 'error', warnings: result.warnings }
@@ -201,23 +199,7 @@ const ExportPage = ({ onGoToImport }: ExportPageProps) => {
         />
       )}
 
-      {run.status === 'done' && (
-        <ExportSummary
-          result={run.result.data}
-          warnings={run.result.warnings}
-          onDownload={() => {
-            const fileName = `${EXPORT_FILENAME_PREFIX}-${run.result.userName ?? 'unknown'}-${new Date().toISOString().slice(0, 10)}.json`;
-            downloadJson(run.result.data, fileName);
-            notifyDone(
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <SpicetifyIcon icon="check-alt-fill" size={14} />
-                {t('export.downloaded')}
-              </span>,
-            );
-          }}
-          onNewExport={resetExport}
-        />
-      )}
+      {run.status === 'done' && <ExportSummary result={run.result} onNewExport={resetExport} />}
 
       {run.status === 'error' && (
         <ErrorCard title={t('export.failed')} warnings={run.warnings} onRetry={resetExport} />

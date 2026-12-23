@@ -1,15 +1,13 @@
+import React from 'react';
 import { t } from '../i18n';
 import { Pill } from './pill';
 import { cn, REPO_RAW } from '@shared/lib';
 import { IconButton } from './icon-button';
-import { ButtonSecondary } from './button';
+import { CopyButton } from './copy-button';
 import { FOCUS_RING } from '../styles/surfaces';
 import { SpicetifyIcon } from './spicetify-icon';
 import { TextComponent } from './text-component';
-import React, { useRef, useState, useEffect } from 'react';
 import { usePersistentState, useUpdateCheck } from '@shared/hooks';
-
-const COPY_FEEDBACK_MS = 2000;
 
 const INSTALL_COMMAND = navigator.userAgent.toLowerCase().includes('windows')
   ? `iex "& { $(iwr -useb ${REPO_RAW}/install.ps1) } ${__APP_NAME__}"`
@@ -19,29 +17,19 @@ const INSTALL_COMMAND = navigator.userAgent.toLowerCase().includes('windows')
 export const UpdateBanner = ({ className }: { className?: string }) => {
   const update = useUpdateCheck();
   const [dismissed, setDismissed] = usePersistentState<string | null>('update-dismissed', null);
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(timerRef.current), []);
 
   if (!update || dismissed === update.url) return null;
 
-  const handleCopy = () => {
-    void Spicetify.Platform.ClipboardAPI.copy(INSTALL_COMMAND);
-    setCopied(true);
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
-  };
-
   return (
     <div className={className}>
-      <div className="tw:flex tw:animate-fade-in-up tw:items-center tw:gap-3 tw:overflow-hidden tw:rounded-lg tw:bg-spice-card tw:py-2.5 tw:pe-2.5 tw:ps-0 tw:text-spice-text">
-        <div className="tw:w-1 tw:shrink-0 tw:self-stretch tw:rounded-e-sm tw:bg-spice-button" />
+      <div className="tw:relative tw:flex tw:animate-fade-in-up tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-1 tw:overflow-hidden tw:rounded-lg tw:bg-spice-card tw:py-2.5 tw:pe-2.5 tw:ps-4 tw:text-spice-text">
+        <div className="tw:absolute tw:inset-y-2.5 tw:start-0 tw:w-1 tw:rounded-e-sm tw:bg-spice-button" />
 
         <div className="tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:bg-spice-button/20 tw:text-spice-button">
           <SpicetifyIcon icon="download" size={16} />
         </div>
 
-        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-0.5">
+        <div className="tw:flex tw:min-w-0 tw:flex-1 tw:basis-52 tw:flex-wrap tw:items-center tw:gap-x-2 tw:gap-y-0.5">
           <TextComponent variant="mesto" className="tw:truncate">
             {t('update.available', { appName: __APP_DISPLAY_NAME__ })}
           </TextComponent>
@@ -50,15 +38,14 @@ export const UpdateBanner = ({ className }: { className?: string }) => {
           </Pill>
         </div>
 
-        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1">
-          <ButtonSecondary
+        <div className="tw:ms-auto tw:flex tw:shrink-0 tw:items-center tw:gap-1">
+          <CopyButton
             buttonSize="sm"
-            onClick={handleCopy}
             title={t('update.copyCommand')}
-            iconLeading={() => <SpicetifyIcon icon={copied ? 'check' : 'copy'} size={14} />}
+            getText={() => INSTALL_COMMAND}
           >
-            <span aria-live="polite">{copied ? t('update.copied') : t('update.update')}</span>
-          </ButtonSecondary>
+            {t('update.update')}
+          </CopyButton>
 
           <a
             href={update.url}

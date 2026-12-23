@@ -6,7 +6,8 @@
 
 /* For the same reason, base rules reach only our roots: APP_ROOT in @ui/styles. */
 @layer base {
-  :where(.tw-root) :where(button, input, optgroup, select, textarea) {
+  /* Spotify's own buttons keep the font and color of their encore classes. */
+  :where(.tw-root) :where(button:not([class*='encore-']), input, optgroup, select, textarea) {
     font: inherit;
     color: inherit;
     letter-spacing: inherit;

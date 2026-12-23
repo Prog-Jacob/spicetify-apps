@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { errorMessage } from './errors';
 
 // A prefix written as a full sentence keeps its own stop instead of taking a colon.
@@ -11,7 +10,7 @@ export const notifyError = (e: unknown, prefix?: string) => {
   Spicetify.showNotification(prefix ? joinDetail(prefix, msg) : msg, true);
 };
 
-export const notifyDone = (message: ReactNode) => Spicetify.showNotification(message);
+export const notifyDone = (message: string) => Spicetify.showNotification(message);
 
 // Spotify has no warning style; its error style marks what the user should act on.
 export const notifyWarning = (message: string) => Spicetify.showNotification(message, true);
