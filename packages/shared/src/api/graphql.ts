@@ -2,7 +2,8 @@ import { validateResponse } from './cosmos';
 
 /** Runs one of Spotify's persisted GraphQL queries by name; the shape of `T` is the caller's guess. */
 export const gql = async <T = unknown>(
-  name: Spicetify.GraphQL.Query,
+  // Spicetify's list of query names is incomplete.
+  name: Spicetify.GraphQL.Query | (string & {}),
   variables: Record<string, unknown>,
 ): Promise<T> => {
   const raw = await Spicetify.GraphQL.Request(Spicetify.GraphQL.Definitions[name], variables);

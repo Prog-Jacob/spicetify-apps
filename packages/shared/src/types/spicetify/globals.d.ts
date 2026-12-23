@@ -1,5 +1,10 @@
+// Spicetify's own typings, not ours: https://github.com/spicetify/cli/blob/307f67ee78aeb8f6ee7e89be5230da7d57553229/globals.d.ts
+// Licensed LGPL-2.1 (see LICENSE beside this file), unlike the rest of this repo.
+// Changed 2026-12-23: formatted, and `Platform` typed from ../platform-api.ts.
 declare namespace Spicetify {
   type Icon =
+    | 'addToPlaylist'
+    | 'addToQueue'
     | 'album'
     | 'artist'
     | 'block'
@@ -13,22 +18,33 @@ declare namespace Spicetify {
     | 'chevron-right'
     | 'chromecast-disconnected'
     | 'clock'
+    | 'collapseLibrary'
     | 'collaborative'
     | 'computer'
+    | 'connectDevice'
     | 'copy'
+    | 'create'
+    | 'credits'
     | 'download'
     | 'downloaded'
     | 'edit'
     | 'enhance'
+    | 'enterFullScreen'
     | 'exclamation-circle'
+    | 'excludeTaste'
+    | 'expandLibrary'
     | 'external-link'
     | 'facebook'
     | 'follow'
+    | 'friendActivity'
     | 'fullscreen'
     | 'gamepad'
+    | 'goToAlbum'
+    | 'goToArtist'
     | 'grid-view'
     | 'heart'
     | 'heart-active'
+    | 'heartAdd'
     | 'instagram'
     | 'laptop'
     | 'library'
@@ -39,10 +55,13 @@ declare namespace Spicetify {
     | 'lyrics'
     | 'menu'
     | 'minimize'
+    | 'miniplayer'
     | 'minus'
     | 'more'
     | 'new-spotify-connect'
+    | 'nowPlaying'
     | 'offline'
+    | 'openDesktop'
     | 'pause'
     | 'phone'
     | 'play'
@@ -53,15 +72,20 @@ declare namespace Spicetify {
     | 'podcasts'
     | 'projector'
     | 'queue'
+    | 'radio'
     | 'repeat'
     | 'repeat-once'
     | 'search'
     | 'search-active'
+    | 'share'
     | 'shuffle'
     | 'skip-back'
     | 'skip-back15'
     | 'skip-forward'
     | 'skip-forward15'
+    | 'skipBack'
+    | 'skipForward'
+    | 'smartShuffle'
     | 'soundbetter'
     | 'speaker'
     | 'spotify'
@@ -74,8 +98,10 @@ declare namespace Spicetify {
     | 'volume'
     | 'volume-off'
     | 'volume-one-wave'
+    | 'volumeHigh'
     | 'volume-two-wave'
     | 'watch'
+    | 'whatsNew'
     | 'x';
   type Variant =
     | 'bass'
@@ -176,6 +202,7 @@ declare namespace Spicetify {
     index: PlayerIndex;
     item: PlayerTrack;
     shuffle: boolean;
+    smartShuffle: boolean;
     repeat: number;
     speed: number;
     positionAsOfTimestamp: number;
@@ -236,6 +263,17 @@ declare namespace Spicetify {
     album_disc_count: string;
     track_player: string;
     album_title: string;
+    'canvas.artist.avatar': string;
+    'canvas.artist.name': string;
+    'canvas.artist.uri': string;
+    'canvas.canvasUri': string;
+    'canvas.entityUri': string;
+    'canvas.explicit': string;
+    'canvas.fileId': string;
+    'canvas.id': string;
+    'canvas.type': string;
+    'canvas.uploadedBy': string;
+    'canvas.url': string;
     'collection.can_add': string;
     image_large_url: string;
     'actions.skipping_prev_past_track': string;
@@ -255,6 +293,18 @@ declare namespace Spicetify {
     duration: string;
     album_track_count: string;
     popularity: string;
+    associated_video_id: string;
+    video_association: string;
+    video_association_image: string;
+    video_association_image_height: string;
+    video_association_image_height_large: string;
+    video_association_image_height_xxlarge: string;
+    video_association_image_large: string;
+    video_association_image_width: string;
+    video_association_image_width_large: string;
+    video_association_image_width_xxlarge: string;
+    video_association_image_xxlarge: string;
+    [key: string]: string;
   };
   type Album = {
     type: string;
@@ -298,6 +348,12 @@ declare namespace Spicetify {
     hifiStatus: number;
   };
   namespace Player {
+    /**
+     *
+     * Contains vast array of internal APIs.
+     * Please explore in Devtool Console.
+     */
+    const origin: any;
     /**
      * Register a listener `type` on Spicetify.Player.
      *
@@ -363,12 +419,12 @@ declare namespace Spicetify {
       [key: string]: Array<(event?: Event) => void>;
     };
     /**
-     * Convert milisecond to `mm:ss` format
-     * @param milisecond
+     * Convert millisecond to `mm:ss` format
+     * @param millisecond
      */
-    function formatTime(milisecond: number): string;
+    function formatTime(millisecond: number): string;
     /**
-     * Return song total duration in milisecond.
+     * Return song total duration in millisecond.
      */
     function getDuration(): number;
     /**
@@ -376,7 +432,7 @@ declare namespace Spicetify {
      */
     function getMute(): boolean;
     /**
-     * Return elapsed duration in milisecond.
+     * Return elapsed duration in millisecond.
      */
     function getProgress(): number;
     /**
@@ -434,7 +490,7 @@ declare namespace Spicetify {
     function removeEventListener(type: string, callback: (event?: Event) => void): void;
     /**
      * Seek track to position.
-     * @param position can be in percentage (0 to 1) or in milisecond.
+     * @param position can be in percentage (0 to 1) or in millisecond.
      */
     function seek(position: number): void;
     /**
@@ -458,13 +514,13 @@ declare namespace Spicetify {
      */
     function setVolume(level: number): void;
     /**
-     * Seek to previous `amount` of milisecond
-     * @param amount in milisecond. Default: 15000.
+     * Seek to previous `amount` of millisecond
+     * @param amount in millisecond. Default: 15000.
      */
     function skipBack(amount?: number): void;
     /**
-     * Seek to next  `amount` of milisecond
-     * @param amount in milisecond. Default: 15000.
+     * Seek to next  `amount` of millisecond
+     * @param amount in millisecond. Default: 15000.
      */
     function skipForward(amount?: number): void;
     /**
@@ -786,11 +842,11 @@ declare namespace Spicetify {
       /**
        * Add an item to sub items list
        */
-      addItem(item: Item);
+      addItem(item: Item): void;
       /**
        * Remove an item from sub items list
        */
-      removeItem(item: Item);
+      removeItem(item: Item): void;
       /**
        * SubMenu is only available in Profile menu when method "register" is called.
        */
@@ -816,20 +872,7 @@ declare namespace Spicetify {
    * Contains vast array of internal APIs.
    * Please explore in Devtool Console.
    */
-  const Platform: {
-    LibraryAPI: import('./platform-api').PlatformLibraryAPI;
-    PlaylistAPI: import('./platform-api').PlatformPlaylistAPI;
-    RootlistAPI: import('./platform-api').PlatformRootlistAPI;
-    RecentsAPI: import('./platform-api').PlatformRecentsAPI;
-    CollectionPlatformAPI: import('./platform-api').PlatformCollectionAPI;
-    UserAPI: import('./platform-api').PlatformUserAPI;
-    PlaylistPermissionsAPI: import('./platform-api').PlatformPlaylistPermissionsAPI;
-    ClipboardAPI: import('./platform-api').PlatformClipboardAPI;
-    History: import('./platform-api').PlatformHistory;
-    Transport?: import('./platform-api').PlatformTransport;
-    initialProductState: import('./platform-api').PlatformInitialProductState;
-    [key: string]: unknown;
-  };
+  const Platform: import('../platform-api').SpicetifyPlatform;
   /**
    * Queue object contains list of queuing tracks,
    * history of played tracks and current track metadata.
@@ -1024,7 +1067,7 @@ declare namespace Spicetify {
      *
      * @param baseUri The first URI to compare.
      * @param refUri The second URI to compare.
-     * @return Whether they shared idenitity
+     * @return Whether they shared identity
      */
     static isSameIdentity(baseUri: URI | string, refUri: URI | string): boolean;
 
@@ -1095,7 +1138,7 @@ declare namespace Spicetify {
      * @param id The id of the artist.
      * @return The collection artist URI.
      */
-    static collectionArtistURI(username: string, id: string): URI;
+    static collectionAlbumURI(username: string, id: string): URI;
 
     /**
      * Creates a new 'concert' type URI.
@@ -1348,9 +1391,10 @@ declare namespace Spicetify {
       title: string;
       /**
        * You can specify a string for simple text display
-       * or a HTML element for interactive config/setting menu
+       * or a HTML element for interactive config/setting menu,
+       * or a React JSX element for React-based components
        */
-      content: string | Element;
+      content: string | Element | React.JSX.Element;
       /**
        * Bigger window
        */
@@ -1367,6 +1411,8 @@ declare namespace Spicetify {
   const ReactDOM: any;
   /** React DOM Server instance to render components to string */
   const ReactDOMServer: any;
+  /** React JSX runtime instance to transform JSX elements */
+  const ReactJSX: any;
 
   /** Stock React components exposed from Spotify library */
   namespace ReactComponent {
@@ -1378,11 +1424,11 @@ declare namespace Spicetify {
        */
       renderInline?: boolean;
       /**
-       * Determins what will trigger the context menu. For example, a click, or a right-click
+       * Determines what will trigger the context menu. For example, a click, or a right-click
        */
       trigger?: 'click' | 'right-click';
       /**
-       * Determins is the context menu should open or toggle when triggered
+       * Determines is the context menu should open or toggle when triggered
        */
       action?: 'toggle' | 'open';
       /**
@@ -1756,13 +1802,13 @@ declare namespace Spicetify {
        * Values from the colorSet will be pasted into the CSS.
        */
       UNSAFE_colorSet?: ColorSetBody;
-      onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-      onMouseEnter?: (event: MouseEvent<HTMLButtonElement>) => void;
-      onMouseLeave?: (event: MouseEvent<HTMLButtonElement>) => void;
-      onMouseDown?: (event: MouseEvent<HTMLButtonElement>) => void;
-      onMouseUp?: (event: MouseEvent<HTMLButtonElement>) => void;
-      onFocus?: (event: FocusEvent<HTMLButtonElement>) => void;
-      onBlur?: (event: FocusEvent<HTMLButtonElement>) => void;
+      onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+      onMouseEnter?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+      onMouseLeave?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+      onMouseDown?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+      onMouseUp?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+      onFocus?: (event: React.FocusEvent<HTMLButtonElement>) => void;
+      onBlur?: (event: React.FocusEvent<HTMLButtonElement>) => void;
     };
     /**
      * Generic context menu provider
@@ -1976,9 +2022,9 @@ declare namespace Spicetify {
      * Set default app title. This has no effect if the player is running.
      * Will override any previous forced title.
      * @param title Title to set
-     * @return Promise that resolves to a function to cancel forced title. This doesn't reset the title.
+     * @return Promise that resolves to a subscription. Call `cancel()` on it to stop forcing the title. This doesn't reset the title.
      */
-    function set(title: string): Promise<{ clear: () => void }>;
+    function set(title: string): Promise<{ cancel: () => void }>;
     /**
      * Reset app title to default
      */
@@ -2076,7 +2122,6 @@ declare namespace Spicetify {
       | 'queryArtistRelated'
       | 'queryArtistMinimal'
       | 'searchModalResults'
-      | 'recentSearches'
       | 'queryWhatsNewFeed'
       | 'whatsNewFeedNewItems'
       | 'SetItemsStateInWhatsNewFeed'
@@ -2118,7 +2163,7 @@ declare namespace Spicetify {
     ): Promise<any>;
     /**
      * Context for GraphQL queries.
-     * @description Used to set context for the handler and initialze it.
+     * @description Used to set context for the handler and initialize it.
      */
     const Context: Record<string, any>;
     /**

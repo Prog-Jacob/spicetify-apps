@@ -68,3 +68,19 @@ export interface PlatformInitialProductState {
   product?: string;
   [key: string]: string | undefined;
 }
+
+/** The parts of `Spicetify.Platform` we use. Read any other key in DevTools before you type it. */
+export interface SpicetifyPlatform {
+  LibraryAPI: PlatformLibraryAPI;
+  PlaylistAPI: PlatformPlaylistAPI;
+  RootlistAPI: PlatformRootlistAPI;
+  RecentsAPI: PlatformRecentsAPI;
+  CollectionPlatformAPI: PlatformCollectionAPI;
+  UserAPI: PlatformUserAPI;
+  PlaylistPermissionsAPI: PlatformPlaylistPermissionsAPI;
+  ClipboardAPI: PlatformClipboardAPI;
+  History: PlatformHistory;
+  Transport?: PlatformTransport;
+  initialProductState: PlatformInitialProductState;
+  [key: string]: unknown;
+}

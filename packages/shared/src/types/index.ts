@@ -1,4 +1,3 @@
-export type * from './platform-api';
 export type {
   LibraryPage,
   SpotifyImage,
