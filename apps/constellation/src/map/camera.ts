@@ -23,20 +23,12 @@ const ZOOM_RANGE: [number, number] = [0.01, 1000];
 // In powers of two, per wheel event.
 const MAX_WHEEL_ZOOM = 0.3;
 const PINCH_STEP_MAX = 0.1;
-const MAC = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac');
 
-export function wheelPan(event: WheelEvent, width: number, height: number, mac = MAC) {
-  // Not Ctrl: browsers send a trackpad pinch as Ctrl plus wheel on every platform.
-  const vertical = mac ? event.metaKey : event.altKey;
-  if (!vertical && !event.shiftKey) return null;
-  // macOS may already have turned Shift + wheel into a horizontal delta.
-  const delta =
-    !vertical && Math.abs(event.deltaX) > Math.abs(event.deltaY)
-      ? event.deltaX
-      : event.deltaY || event.deltaX;
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? (vertical ? height : width) : 1;
-  return vertical ? { x: 0, y: delta * unit } : { x: delta * unit, y: 0 };
-}
+export const wheelPan = (event: WheelEvent, width: number, height: number): Point => {
+  const { deltaX, deltaY, deltaMode } = event;
+  const [w, h] = deltaMode === 2 ? [width, height] : deltaMode ? [16, 16] : [1, 1];
+  return { x: deltaX * w, y: deltaY * h };
+};
 
 // A pinch arrives as Ctrl-wheel in small steps: those zoom tenfold, up to a cap a mouse notch passes.
 export const wheelZoom = ({ deltaY, deltaMode, ctrlKey }: WheelEvent): number => {
@@ -65,11 +57,11 @@ export class Camera {
   private readonly observer: ResizeObserver;
   private readonly zoom = zoom<HTMLCanvasElement, unknown>()
     .scaleExtent(ZOOM_RANGE)
+    // Shift + click on an item reaches the zoom, and must stay a click after a small slip.
+    .clickDistance(DRAG_SLOP_PX)
     .wheelDelta(wheelZoom)
     .filter((event: MouseEvent) =>
-      event instanceof WheelEvent
-        ? !wheelPan(event, this.width, this.height)
-        : !event.ctrlKey && !event.button,
+      event instanceof WheelEvent ? !event.shiftKey : !event.ctrlKey && !event.button,
     )
     // Only the user's own moves carry a source event, and a press alone stops a flight.
     .on('start', ({ sourceEvent }: ZoomEvent) => {
@@ -91,7 +83,8 @@ export class Camera {
     private readonly onMove: () => void,
     onResize: () => void,
   ) {
-    this.surface.className = 'tw:relative tw:block tw:size-full';
+    this.surface.className =
+      'tw:relative tw:block tw:size-full tw:cursor-grab tw:active:cursor-grabbing';
     host.append(this.surface);
     // Before the zoom, so a press on a node drags it instead of panning.
     listen(this.view);
@@ -185,8 +178,8 @@ export class Camera {
   }
 
   private pan(event: WheelEvent): void {
+    if (!event.shiftKey) return;
     const pan = wheelPan(event, this.width, this.height);
-    if (!pan) return;
     event.preventDefault();
     this.flight = null;
     this.fitted = false;

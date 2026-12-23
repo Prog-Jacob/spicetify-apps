@@ -122,7 +122,6 @@ const en = {
   'actions.export': 'Export',
   'actions.image': 'Image',
   'actions.data': 'Data',
-  'actions.exportSaved': 'Saved to your Downloads folder.',
   'actions.imageFailed': 'Could not save the image.',
   'actions.imageEmpty': 'The graph has not finished drawing yet. Try again in a moment.',
 
@@ -190,8 +189,7 @@ const en = {
   'guide.keyboard': 'Prefer the keyboard? Search above, then press Enter to inspect a result.',
   'guide.controls': 'Open Controls to filter by type, tune physics, and manage items.',
   'guide.zoom': 'Scroll or use the +/− buttons to zoom. Drag the background to pan.',
-  'guide.pan':
-    'Hold Shift and scroll to pan sideways. Hold Command (Alt on Windows and Linux) and scroll to pan up and down.',
+  'guide.pan': 'Hold Shift and drag or scroll to pan from anywhere.',
   'guide.legendLibrary': 'Library links',
   'guide.legendShared': 'Shared music',
   'guide.dismiss': 'Got it',

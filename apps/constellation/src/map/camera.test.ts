@@ -2,23 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Camera, wheelPan, wheelZoom } from './camera';
 
-test('modifier scrolling pans one axis in pixels, lines or pages, and Ctrl stays a pinch', () => {
-  const cases: [Partial<WheelEvent>, boolean, { x: number; y: number } | null][] = [
-    [{ shiftKey: true }, true, { x: -5, y: 0 }],
-    [{ shiftKey: true, deltaX: 12 }, true, { x: 12, y: 0 }],
-    [{ shiftKey: true, deltaMode: 2, deltaY: 1 }, true, { x: 800, y: 0 }],
-    [{ metaKey: true, deltaMode: 1 }, true, { x: 0, y: -80 }],
-    [{ altKey: true, deltaMode: 1 }, false, { x: 0, y: -80 }],
-    [{ metaKey: true }, false, null],
-    [{ altKey: true }, true, null],
-    [{ ctrlKey: true }, false, null],
-    [{}, true, null],
+test('a wheel pan goes both ways, in pixels, lines or pages', () => {
+  const pans = [
+    { x: 2, y: -5 },
+    { x: 32, y: -80 },
+    { x: 1600, y: -3000 },
   ];
-  for (const [event, mac, pan] of cases)
-    assert.deepEqual(
-      wheelPan({ deltaMode: 0, deltaX: 0, deltaY: -5, ...event } as WheelEvent, 800, 600, mac),
-      pan,
-    );
+  for (const [deltaMode, pan] of pans.entries())
+    assert.deepEqual(wheelPan({ deltaMode, deltaX: 2, deltaY: -5 } as WheelEvent, 800, 600), pan);
 });
 
 test('a mouse Ctrl-wheel notch zooms like a plain one, and a pinch stays fine-grained', () => {

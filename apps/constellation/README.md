@@ -33,18 +33,17 @@
 
 ## Explore
 
-| To                      | Do this                                            |
-| ----------------------- | -------------------------------------------------- |
-| Inspect an item         | Click it                                           |
-| Pull in its links       | Double-click it                                    |
-| Pin it in place         | Drag it                                            |
-| Highlight its neighbors | Hover over it                                      |
-| Open it in Spotify      | Right-click it                                     |
-| Select it for a path    | Shift-click it                                     |
-| Zoom / pan              | Scroll or use +/&minus; / drag the background      |
-| Pan sideways            | Hold Shift and scroll                              |
-| Pan up and down         | Hold Command (Alt on Windows and Linux) and scroll |
-| Jump to an item         | Type its name in search, then press Enter          |
+| To                      | Do this                                       |
+| ----------------------- | --------------------------------------------- |
+| Inspect an item         | Click it                                      |
+| Pull in its links       | Double-click it                               |
+| Pin it in place         | Drag it                                       |
+| Highlight its neighbors | Hover over it                                 |
+| Open it in Spotify      | Right-click it                                |
+| Select it for a path    | Shift-click it                                |
+| Zoom / pan              | Scroll or use +/&minus; / drag the background |
+| Pan from anywhere       | Hold Shift and drag or scroll                 |
+| Jump to an item         | Type its name in search, then press Enter     |
 
 The inspector shows an item's links by type. From there you can play, queue, open, expand, or show only its connections.
 
@@ -119,12 +118,12 @@ Playlists group their tracks into bubbles. When a track appears in several playl
 
 ## Export
 
-**Export &rarr; Image** saves the view as `constellation.png`. **Export &rarr; Data** saves the graph as `constellation.json`. Both go to your Downloads folder.
+**Export &rarr; Image** saves the view as a PNG. **Export &rarr; Data** saves the graph as JSON. Both go to your Downloads folder, with the date and time in the name.
 
 ## More
 
 - **Large libraries.** The graph uses WebGL when available. It hides overlapping labels as the graph gets denser. **Expand visible** stops at about 100,000 items and keeps what loaded. After that, double-click an item to expand it.
-- **Fast return.** Your last graph opens at once. After 6 hours, the app reads your library again in the background and keeps your expansions.
+- **Fast return.** Your last graph opens at once for up to a week. After 6 hours, the app reads your library again in the background and keeps your expansions.
 - **Your setup stays.** Pins, physics and view settings are kept between sessions.
 - **English and Arabic.** The app follows Spotify's language setting.
 - **Update banner** when a new version is out.

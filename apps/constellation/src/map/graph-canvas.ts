@@ -274,6 +274,8 @@ export class GraphCanvas {
       .call(
         drag<HTMLCanvasElement, unknown, Dragged | null>()
           .clickDistance(DRAG_SLOP_PX)
+          // A Shift + drag is left to the zoom, which pans from anywhere.
+          .filter((event: MouseEvent) => !event.ctrlKey && !event.button && !event.shiftKey)
           .subject((event: Point) => {
             const node = this.pick(event);
             return node && { node: node.hub ?? node, x: 0, y: 0 };
