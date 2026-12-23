@@ -1,0 +1,2 @@
+# Prettier wants LF, and Git for Windows checks out CRLF by default.
+* text=auto eol=lf

@@ -23,14 +23,7 @@ jobs:
           echo "version=${TAG##*-v}" >> $GITHUB_OUTPUT
           echo "zip=spicetify-${APP}.release.zip" >> $GITHUB_OUTPUT
 
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'pnpm'
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Check tag matches package.json
         run: |
@@ -40,8 +33,8 @@ jobs:
             exit 1
           fi
 
-      - name: Typecheck, lint & test
-        run: pnpm typecheck && pnpm lint --max-warnings 0 && pnpm test
+      - name: Check
+        run: pnpm precommit
 
       - name: Build ${{ steps.meta.outputs.app }}
         run: pnpm build:app ${{ steps.meta.outputs.app }}

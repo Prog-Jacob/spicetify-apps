@@ -30,7 +30,7 @@ const profiles = (settings: Partial<PhysicsParams> = {}, frozen = false) => {
   apply(settings);
   const run = () => {
     while (forces.tick(false));
-    forces.finish(() => {});
+    forces.finish(() => {}, Infinity);
   };
   return {
     forces,

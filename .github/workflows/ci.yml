@@ -18,20 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'pnpm'
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Typecheck & lint
-        run: pnpm typecheck && pnpm lint --max-warnings 0
-
-      - name: Test
-        run: pnpm test
+      - name: Check
+        run: pnpm precommit
 
       - name: Build
         run: pnpm exec tsx scripts/build.mts --bundle-locales

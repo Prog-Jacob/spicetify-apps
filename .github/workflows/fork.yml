@@ -1,0 +1,41 @@
+# Runs what a new fork runs. The first `pnpm setup-fork` deletes this file.
+name: Fork
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fork:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Set up a fork without the existing apps
+        run: printf '%s\n' someone/my-apps y | pnpm setup-fork
+
+      - name: Build with no apps
+        run: pnpm exec tsx scripts/build.mts
+
+      - name: Create an app
+        run: printf '%s\n' my-app '' "It's a \$\$ test" '' | pnpm create-app
+
+      - name: Check and build it
+        run: pnpm precommit && pnpm build:app my-app
